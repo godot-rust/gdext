@@ -29,6 +29,7 @@ pub fn register_export<C: GodotClass, T: Export>(
     setter_name: &str,
     hint_override: Option<PropertyHintInfo>,
     usage_override: Option<PropertyUsageFlags>,
+    marked_override: bool,
 ) {
     // `Some` only if a node type is exported from a non-node class, i.e. the case rejected by `register_export_inner()`.
     let disallowed_node_class = (!C::inherits::<classes::Node>())
@@ -44,6 +45,7 @@ pub fn register_export<C: GodotClass, T: Export>(
         setter_name,
         hint_override,
         usage_override,
+        marked_override,
     )
 }
 
@@ -58,6 +60,7 @@ fn register_export_inner(
     setter_name: &str,
     hint_override: Option<PropertyHintInfo>,
     usage_override: Option<PropertyUsageFlags>,
+    marked_override: bool,
 ) {
     // Note: if the user manually specifies `hint`, `hint_string` or `usage` keys, and thus is routed to `register_var()` instead,
     // they can bypass this validation.
@@ -76,6 +79,7 @@ fn register_export_inner(
         setter_name,
         hint_override,
         usage_override,
+        marked_override,
     );
 }
 
@@ -91,6 +95,7 @@ pub fn register_var<C: GodotClass, T: Var>(
     setter_name: &str,
     hint_override: Option<PropertyHintInfo>,
     usage_override: Option<PropertyUsageFlags>,
+    marked_override: bool,
 ) {
     register_var_or_export_inner(
         C::class_id(),
@@ -101,6 +106,7 @@ pub fn register_var<C: GodotClass, T: Var>(
         setter_name,
         hint_override,
         usage_override,
+        marked_override,
     )
 }
 
@@ -115,6 +121,7 @@ fn register_var_or_export_inner(
     setter_name: &str,
     hint_override: Option<PropertyHintInfo>,
     usage_override: Option<PropertyUsageFlags>,
+    marked_override: bool,
 ) {
     let mut info = if is_export {
         shape.to_export_property(property_name)
@@ -137,6 +144,7 @@ fn register_var_or_export_inner(
         &info.property_name,
         &getter_name,
         &setter_name,
+        marked_override,
     );
 
     let property_info_sys = info.property_sys();

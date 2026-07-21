@@ -23,7 +23,7 @@
 //! - A class registered by *another* extension: `class_get_api_type()` reveals only that a class stems from *some* extension, not which one.
 //! - A type whose `init_state` has left `MUTABLE`: that state cannot be queried.
 //! - A property registered with neither getter nor setter (`#[var]`/`#[export]` always emit at least one).
-// TODO(v0.6): promote shadowing warnings to hard errors, possibly with `#[var(override)] escape hatch if true use-case found.
+// TODO(v0.6): promote shadowing warnings to hard errors. Properties already have the `#[var(override)]` escape hatch.
 
 #[cfg(not(all(safeguards_strict, since_api = "4.5")))]
 pub use noop::*;
@@ -166,13 +166,20 @@ mod strict {
         property_name: &StringName,
         getter_name: &StringName,
         setter_name: &StringName,
+        marked_override: bool,
     ) {
         return_if_unavailable!();
 
         let mut class_db = ClassDb::singleton();
         let class_name = class_id.to_string_name();
 
-        validate_property_uniqueness(&mut class_db, class_id, &class_name, property_name);
+        validate_property_uniqueness(
+            &mut class_db,
+            class_id,
+            &class_name,
+            property_name,
+            marked_override,
+        );
 
         // Godot resolves setter/getter through the inheritance chain, so the inheriting `class_has_method()` is correct here, unlike above.
         // register_class_raw() guarantees that methods are registered before properties.
@@ -191,11 +198,14 @@ mod strict {
     }
 
     /// Detects properties that are already registered in the same class, or that shadow one of a base class.
+    ///
+    /// `marked_override` reflects `#[var(override)]`, which declares shadowing intentional; it is an error without a matching base property.
     fn validate_property_uniqueness(
         class_db: &mut ClassDb,
         class_id: ClassId,
         class_name: &StringName,
         property_name: &StringName,
+        marked_override: bool,
     ) {
         // Godot rejects a property name already declared in the own class. Lacking a `class_has_property()`, the getter/setter queries stand in
         // for it; the own-class list is fetched on a hit.
@@ -207,6 +217,15 @@ mod strict {
                 .is_empty();
 
         if !exists_in_chain {
+            if marked_override {
+                // The base of a user class is always an engine class, known to ClassDB before any user registration, so a miss is a genuine
+                // error rather than a registration-order artifact.
+                defer_startup_fatal!(
+                    "Property `{class_id}::{property_name}` is declared #[var(override)], but no base class has a property of that name.\n\
+                     Remove `override`, or check the property name for typos."
+                );
+            }
+
             return;
         }
 
@@ -224,14 +243,15 @@ mod strict {
 
         if is_own_duplicate {
             defer_startup_fatal!("Property `{class_id}::{property_name}` is already registered.");
-        } else {
+        } else if !marked_override {
             // The inherited property keeps its own accessors, so the two disagree about which storage a name refers to.
             defer_startup_warn!(
                 id: "shadowed_property",
                 "Property `{class_id}::{property_name}` shadows a property of a base class.\n\
                  Both stay registered, with separate accessors -- reads/writes access your field or the base one,\n\
                  depending on the static type at the access site.\n\
-                 Rename the Rust field or use #[var(rename = ...)]. This will become a hard error in godot-rust v0.6."
+                 Rename the Rust field, use #[var(rename = ...)], or declare it intentional with #[var(override)].\n\
+                 This will become a hard error in godot-rust v0.6."
             );
         }
     }
@@ -267,6 +287,7 @@ mod noop {
         _property_name: &StringName,
         _getter_name: &StringName,
         _setter_name: &StringName,
+        _marked_override: bool,
     ) {
     }
 
