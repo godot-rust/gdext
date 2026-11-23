@@ -279,6 +279,7 @@ pub type UtilityFunctionBind = unsafe extern "C" fn(
 // TODO: Most of these should be `unsafe` since the caller passes an `unsafe extern "C"` function pointer which it must be legal to call.
 // But for now we can just rely on knowing that these aren't called in the wrong context.
 
+#[inline(never)]
 pub(crate) fn load_class_method(
     get_method_bind: GetClassMethod,
     string_names: &mut sys::StringCache,
@@ -308,6 +309,7 @@ pub(crate) fn load_class_method(
     ClassMethodBind(method)
 }
 
+#[inline(never)]
 pub(crate) fn load_builtin_method(
     get_builtin_method: GetBuiltinMethod,
     string_names: &mut sys::StringCache,
@@ -340,6 +342,7 @@ pub(crate) fn validate_builtin_lifecycle<T>(function: Option<T>, description: &s
     })
 }
 
+#[inline(never)]
 pub(crate) fn load_utility_function(
     get_utility_fn: GetUtilityFunction,
     string_names: &mut sys::StringCache,

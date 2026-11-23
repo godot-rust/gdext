@@ -8,7 +8,7 @@
 use std::fmt;
 
 use proc_macro2::{Ident, TokenStream};
-use quote::{ToTokens, TokenStreamExt, format_ident, quote};
+use quote::{TokenStreamExt, format_ident, quote};
 
 use crate::context::Context;
 use crate::generator::lifecycle_builtins;
@@ -17,7 +17,7 @@ use crate::models::domain::{
     ExtensionApi, FnDirection, Function, TyName,
 };
 use crate::util::{ident, make_load_safety_doc};
-use crate::{conv, generator, special_cases, util};
+use crate::{conv, generator, special_cases};
 
 pub fn make_builtin_lifecycle_table(api: &ExtensionApi) -> TokenStream {
     let builtins = &api.builtins;
@@ -72,7 +72,13 @@ pub fn make_class_method_table(
             let fetch_fptr = interface.classdb_get_method_bind;
         },
         fptr_type: quote! { crate::ClassMethodBind },
-        fetch_fptr_type: quote! { crate::GDExtensionInterfaceClassdbGetMethodBind },
+        group_key_type: quote! { &'static str },
+        group_init: quote! {
+            let class_sname = string_names.fetch(group);
+        },
+        method_load: quote! {
+            crate::load_class_method(fetch_fptr, string_names, Some(class_sname), group, method, hash)
+        },
         method_init_groups: vec![],
         lazy_key_type: quote! { crate::lazy_keys::ClassMethodKey },
         lazy_method_init: quote! {
@@ -111,7 +117,13 @@ pub fn make_builtin_method_table(api: &ExtensionApi, ctx: &mut Context) -> Token
             let fetch_fptr = interface.variant_get_ptr_builtin_method;
         },
         fptr_type: quote! { crate::BuiltinMethodBind },
-        fetch_fptr_type: quote! { crate::GDExtensionInterfaceVariantGetPtrBuiltinMethod },
+        group_key_type: quote! { (crate::GDExtensionVariantType, &'static str) },
+        group_init: quote! {
+            let (variant_type, variant_name) = group;
+        },
+        method_load: quote! {
+            crate::load_builtin_method(fetch_fptr, string_names, variant_type, variant_name, method, hash)
+        },
         method_init_groups: vec![],
         lazy_key_type: quote! { crate::lazy_keys::BuiltinMethodKey },
         lazy_method_init: quote! {
@@ -138,7 +150,27 @@ pub fn make_builtin_method_table(api: &ExtensionApi, ctx: &mut Context) -> Token
 }
 
 pub fn make_utility_function_table(api: &ExtensionApi) -> TokenStream {
-    let mut table = NamedMethodTable {
+    let function_count = api.utility_functions.len();
+    let mut functions = Vec::with_capacity(function_count);
+    let mut method_decls = Vec::with_capacity(function_count);
+    let mut method_inits = Vec::with_capacity(function_count);
+
+    for (index, function) in api.utility_functions.iter().enumerate() {
+        let field = generator::utility_functions::make_utility_function_ptr_name(function);
+        let name = function.name();
+        let hash = function.hash();
+        functions.push(quote! { (#name, #hash) });
+
+        method_decls.push(quote! {
+            pub #field: crate::UtilityFunctionBind,
+        });
+
+        method_inits.push(quote! {
+            #field: function_pointers[#index],
+        });
+    }
+
+    make_named_method_table(NamedMethodTable {
         table_name: ident("UtilityFunctionTable"),
         imports: quote! {},
         ctor_parameters: quote! {
@@ -147,26 +179,14 @@ pub fn make_utility_function_table(api: &ExtensionApi) -> TokenStream {
         },
         pre_init_code: quote! {
             let get_utility_fn = interface.variant_get_ptr_utility_function;
+            static FUNCTIONS: [(&str, i64); #function_count] = [ #( #functions ),* ];
+            let function_pointers = FUNCTIONS.map(|(name, hash)| {
+                crate::load_utility_function(get_utility_fn, string_names, name, hash)
+            });
         },
-        method_decls: vec![],
-        method_inits: vec![],
-    };
-
-    for function in api.utility_functions.iter() {
-        let field = generator::utility_functions::make_utility_function_ptr_name(function);
-        let fn_name_str = function.name();
-        let hash = function.hash();
-
-        table.method_decls.push(quote! {
-            pub #field: crate::UtilityFunctionBind,
-        });
-
-        table.method_inits.push(quote! {
-            #field: crate::load_utility_function(get_utility_fn, string_names, #fn_name_str, #hash),
-        });
-    }
-
-    make_named_method_table(table)
+        method_decls,
+        method_inits,
+    })
 }
 
 // ----------------------------------------------------------------------------------------------------------------------------------------------
@@ -188,7 +208,9 @@ struct IndexedMethodTable {
     ctor_parameters: TokenStream,
     pre_init_code: TokenStream,
     fptr_type: TokenStream,
-    fetch_fptr_type: TokenStream,
+    group_key_type: TokenStream,
+    group_init: TokenStream,
+    method_load: TokenStream,
     method_init_groups: Vec<MethodInitGroup>,
     lazy_key_type: TokenStream,
     lazy_method_init: TokenStream,
@@ -199,48 +221,15 @@ struct IndexedMethodTable {
 
 #[cfg_attr(feature = "codegen-lazy-fptrs", allow(dead_code))]
 struct MethodInit {
-    method_init: TokenStream,
+    name: String,
+    hash: i64,
     index: usize,
-}
-
-impl ToTokens for MethodInit {
-    fn to_tokens(&self, tokens: &mut TokenStream) {
-        self.method_init.to_tokens(tokens);
-    }
 }
 
 #[cfg_attr(feature = "codegen-lazy-fptrs", allow(dead_code))]
 struct MethodInitGroup {
-    class_name: Ident,
-    class_var_init: Option<TokenStream>,
+    key: TokenStream,
     method_inits: Vec<MethodInit>,
-}
-
-impl MethodInitGroup {
-    fn new(
-        godot_class_name: &str,
-        class_var: Option<Ident>,
-        method_inits: Vec<MethodInit>,
-    ) -> Self {
-        Self {
-            class_name: ident(godot_class_name),
-            // Only create class variable if any methods have been added.
-            class_var_init: if class_var.is_none() || method_inits.is_empty() {
-                None
-            } else {
-                let initializer_expr = util::make_sname_ptr(godot_class_name);
-                Some(quote! {
-                    let #class_var = #initializer_expr;
-                })
-            },
-            method_inits,
-        }
-    }
-
-    #[cfg(not(feature = "codegen-lazy-fptrs"))]
-    fn function_name(&self) -> Ident {
-        format_ident!("load_{}_methods", self.class_name)
-    }
 }
 
 struct AccessorMethod {
@@ -294,7 +283,9 @@ fn make_method_table(info: IndexedMethodTable) -> TokenStream {
         ctor_parameters,
         pre_init_code,
         fptr_type,
-        fetch_fptr_type,
+        group_key_type,
+        group_init,
+        method_load,
         method_init_groups,
         lazy_key_type: _,
         lazy_method_init: _,
@@ -303,8 +294,6 @@ fn make_method_table(info: IndexedMethodTable) -> TokenStream {
         method_count,
     } = info;
 
-    // Editor table can be empty, if the Godot binary is compiled without editor.
-    let unused_attr = (method_count == 0).then(|| quote! { #[allow(unused_variables)] });
     let named_method_api = make_named_accessors(&named_accessors, &fptr_type);
 
     // Make sure methods are complete and in order of index.
@@ -317,50 +306,36 @@ fn make_method_table(info: IndexedMethodTable) -> TokenStream {
         "number of methods does not match count"
     );
 
-    if let Some(last) = method_init_groups.last() {
+    for (index, method) in method_init_groups
+        .iter()
+        .flat_map(|group| &group.method_inits)
+        .enumerate()
+    {
         assert_eq!(
-            last.method_inits.last().unwrap().index,
-            method_count - 1,
-            "last method should have highest index (table {table_name})"
+            method.index, index,
+            "method index out of order (table {table_name})"
         );
-    } else {
-        assert_eq!(method_count, 0, "empty method table should have count 0");
     }
 
-    let method_load_inits = method_init_groups.iter().map(|group| {
-        let func = group.function_name();
+    let groups = method_init_groups.iter().map(|group| {
+        let key = &group.key;
+        let methods = group.method_inits.iter().map(|method| {
+            let name = &method.name;
+            let hash = method.hash;
+            quote! { (#name, #hash) }
+        });
         quote! {
-            #func(&mut function_pointers, string_names, fetch_fptr);
+            (#key, &[ #( #methods ),* ])
         }
     });
 
-    let method_load_decls = method_init_groups.iter().map(|group| {
-        let func = group.function_name();
-        let method_inits = &group.method_inits;
-        let class_var_init = &group.class_var_init;
-
-        quote! {
-            fn #func(
-                function_pointers: &mut Vec<#fptr_type>,
-                string_names: &mut crate::StringCache,
-                fetch_fptr: FetchFn,
-            ) {
-                #class_var_init
-
-                #(
-                    function_pointers.push(#method_inits);
-                )*
-            }
-        }
-    });
-
-    // Assumes that inits already have a trailing comma.
-    // This is necessary because some generators emit multiple lines (statements) per element.
     let safety_doc = make_load_safety_doc();
     quote! {
         #imports
 
-        type FetchFn = #fetch_fptr_type;
+        type GroupKey = #group_key_type;
+        type MethodGroup = (GroupKey, &'static [(&'static str, i64)]);
+        static METHOD_GROUPS: &[MethodGroup] = &[ #( #groups ),* ];
 
         pub struct #table_name {
             function_pointers: Vec<#fptr_type>,
@@ -371,14 +346,18 @@ fn make_method_table(info: IndexedMethodTable) -> TokenStream {
             pub const METHOD_COUNT: usize = #method_count;
 
             #safety_doc
-            #unused_attr
             pub unsafe fn load(
                 #ctor_parameters
             ) -> Self {
                 #pre_init_code
 
                 let mut function_pointers = Vec::with_capacity(#method_count);
-                #( #method_load_inits )*
+                for &(group, methods) in METHOD_GROUPS {
+                    #group_init
+                    for &(method, hash) in methods {
+                        function_pointers.push(#method_load);
+                    }
+                }
 
                 Self { function_pointers }
             }
@@ -393,8 +372,6 @@ fn make_method_table(info: IndexedMethodTable) -> TokenStream {
 
             #named_method_api
         }
-
-        #( #method_load_decls )*
     }
 }
 
@@ -406,7 +383,9 @@ fn make_method_table(info: IndexedMethodTable) -> TokenStream {
         ctor_parameters: _,
         pre_init_code: _,
         fptr_type,
-        fetch_fptr_type: _,
+        group_key_type: _,
+        group_init: _,
+        method_load: _,
         method_init_groups: _,
         lazy_key_type,
         lazy_method_init,
@@ -511,7 +490,6 @@ fn populate_class_methods(table: &mut IndexedMethodTable, class: &Class, ctx: &m
     // Note: already checked outside whether class is active in codegen.
 
     let class_ty = class.name();
-    let class_var = format_ident!("sname_{}", class_ty.godot_ty);
     let mut method_inits = vec![];
 
     for method in class.methods.iter() {
@@ -523,8 +501,11 @@ fn populate_class_methods(table: &mut IndexedMethodTable, class: &Class, ctx: &m
         // Note: varcall/ptrcall is only decided at call time; the method bind is the same for both.
         let index = ctx.get_table_index(&MethodTableKey::from_class(class, method));
 
-        let method_init = make_class_method_init(method, hash, &class_var, class_ty);
-        method_inits.push(MethodInit { method_init, index });
+        method_inits.push(MethodInit {
+            name: method.godot_name().to_owned(),
+            hash,
+            index,
+        });
         table.method_count += 1;
 
         // If requested, add a named accessor for this method.
@@ -548,11 +529,11 @@ fn populate_class_methods(table: &mut IndexedMethodTable, class: &Class, ctx: &m
 
     // No methods available, or all excluded (e.g. virtual ones) -> no group needed.
     if !method_inits.is_empty() {
-        table.method_init_groups.push(MethodInitGroup::new(
-            &class_ty.godot_ty,
-            Some(class_var),
+        let class_name = &class_ty.godot_ty;
+        table.method_init_groups.push(MethodInitGroup {
+            key: quote! { #class_name },
             method_inits,
-        ));
+        });
 
         table.class_count += 1;
     }
@@ -569,22 +550,24 @@ fn populate_builtin_methods(
     };
 
     let builtin_ty = builtin_class.name();
+    let variant_type = builtin.sys_variant_type();
+    let variant_type_str = builtin.godot_original_name();
 
     let mut method_inits = vec![];
     for method in builtin_class.methods.iter() {
         let index = ctx.get_table_index(&MethodTableKey::from_builtin(builtin_class, method));
+        let method_name_str = method.name();
+        let hash = method.hash();
 
-        let method_init = make_builtin_method_init(builtin, method);
-        method_inits.push(MethodInit { method_init, index });
+        method_inits.push(MethodInit {
+            name: method_name_str.to_owned(),
+            hash,
+            index,
+        });
         table.method_count += 1;
 
         // If requested, add a named accessor for this method.
         if special_cases::is_named_accessor_in_table(builtin_ty, method.godot_name()) {
-            let variant_type = builtin.sys_variant_type();
-            let variant_type_str = builtin.godot_original_name();
-            let method_name_str = method.name();
-            let hash = method.hash();
-
             table.named_accessors.push(AccessorMethod {
                 name: make_table_accessor_name(builtin_ty, method),
                 index,
@@ -601,55 +584,11 @@ fn populate_builtin_methods(
     }
 
     // Assumes that every group has at least 1 method; presently the case.
-    table.method_init_groups.push(MethodInitGroup::new(
-        &builtin_class.name().godot_ty,
-        None, // load_builtin_method() doesn't need a StringName for the class, as it accepts the VariantType enum.
+    table.method_init_groups.push(MethodInitGroup {
+        key: quote! { (crate::#variant_type, #variant_type_str) },
         method_inits,
-    ));
+    });
     table.class_count += 1;
-}
-
-fn make_class_method_init(
-    method: &ClassMethod,
-    hash: i64,
-    class_var: &Ident,
-    class_ty: &TyName,
-) -> TokenStream {
-    let class_name_str = class_ty.godot_ty.as_str();
-    let method_name_str = method.godot_name();
-
-    // Could reuse lazy key, but less code like this -> faster parsing.
-    quote! {
-        crate::load_class_method(
-            fetch_fptr,
-            string_names,
-            Some(#class_var),
-            #class_name_str,
-            #method_name_str,
-            #hash
-        ),
-    }
-}
-
-fn make_builtin_method_init(builtin: &BuiltinVariant, method: &BuiltinMethod) -> TokenStream {
-    let method_name_str = method.name();
-
-    let variant_type = builtin.sys_variant_type();
-    let variant_type_str = builtin.godot_original_name();
-
-    let hash = method.hash();
-
-    // Could reuse lazy key, but less code like this -> faster parsing.
-    quote! {
-        crate::load_builtin_method(
-            fetch_fptr,
-            string_names,
-            crate::#variant_type,
-            #variant_type_str,
-            #method_name_str,
-            #hash
-        ),
-    }
 }
 
 /// Lookup key for indexed method tables.

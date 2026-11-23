@@ -45,12 +45,6 @@ pub fn make_string_name(identifier: &str) -> TokenStream {
     quote! { StringName::__cstr(#lit) }
 }
 
-pub fn make_sname_ptr(identifier: &str) -> TokenStream {
-    quote! {
-        string_names.fetch(#identifier)
-    }
-}
-
 pub fn get_api_level(class: &JsonClass) -> ClassCodegenLevel {
     // NOTE: We have to use a whitelist of known classes because Godot doesn't separate these out
     // beyond "editor" and "core" and some classes are also  mis-classified in the JSON depending on the Godot version.
