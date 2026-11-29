@@ -171,6 +171,11 @@ pub fn derive_godot_class(item: venial::Item) -> ParseResult<TokenStream> {
     let visibility_macro = make_visibility_macro(class_name, class.vis_marker.as_ref());
     let base_field_macro = make_base_field_macro(class_name, fields.base_field.is_some());
     let deny_manual_init_macro = make_deny_manual_init_macro(class_name, struct_cfg.init_strategy);
+    let icon_modifier = struct_cfg
+        .icon
+        .as_ref()
+        .map(|icon| quote! { .with_icon(#icon) })
+        .unwrap_or_default();
 
     Ok(quote! {
         impl ::godot::obj::GodotClass for #class_name {
@@ -213,7 +218,7 @@ pub fn derive_godot_class(item: venial::Item) -> ParseResult<TokenStream> {
         #struct_docs_registration
         ::godot::sys::shard_add!(#prv::__GODOT_SHARD_REGISTRY; #prv::ClassShard::new::<#class_name>(
             #prv::ShardItem::Struct(
-                #prv::Struct::new::<#class_name>()#(.#modifiers())*
+                #prv::Struct::new::<#class_name>() #icon_modifier #(.#modifiers())*
             )
         ));
 
@@ -387,6 +392,7 @@ struct ClassAttributes {
     is_singleton: bool,
     is_internal: bool,
     rename: Option<Ident>,
+    icon: Option<String>,
     deprecations: Vec<TokenStream>,
 }
 
@@ -602,6 +608,7 @@ fn parse_struct_attributes(class: &venial::Struct) -> ParseResult<ClassAttribute
     let mut is_singleton = false;
     let mut is_internal = false;
     let mut rename: Option<Ident> = None;
+    let mut icon: Option<String> = None;
     #[allow(unused_mut)] // Avoid churn when having 0 deprecations.
     let mut deprecations = vec![];
 
@@ -640,6 +647,11 @@ fn parse_struct_attributes(class: &venial::Struct) -> ParseResult<ClassAttribute
 
         // #[class(rename = NewName)]
         rename = parser.handle_ident("rename")?;
+
+        // #[class(icon = "res://icon.svg")]
+        icon = parser
+            .handle_literal("icon", "string literal")?
+            .map(|literal| literal.to_string().trim_matches('"').to_string());
 
         // #[class(internal)]
         // Named "internal" following Godot terminology: https://github.com/godotengine/godot-cpp/blob/master/include/godot_cpp/core/class_db.hpp#L327
@@ -695,6 +707,7 @@ fn parse_struct_attributes(class: &venial::Struct) -> ParseResult<ClassAttribute
         is_singleton,
         is_internal,
         rename,
+        icon,
         deprecations,
     })
 }
@@ -1064,5 +1077,67 @@ fn is_class_editor_only(godot_class_name: &str) -> bool {
                 && godot_class_name != "ResourceImporter")
                 || godot_class_name.starts_with("Editor")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_class(tokens: TokenStream) -> ClassAttributes {
+        let item = venial::parse_item(tokens).expect("valid item");
+        let venial::Item::Struct(struct_item) = item else {
+            panic!("expected struct");
+        };
+        parse_struct_attributes(&struct_item).expect("valid #[class] attributes")
+    }
+
+    #[test]
+    fn parse_class_icon_attribute() {
+        let attrs = parse_class(quote! {
+            #[class(base = Node, icon = "res://icons/my_node.svg")]
+            struct MyNode {
+                base: Base<Node>,
+            }
+        });
+
+        assert_eq!(attrs.icon.as_deref(), Some("res://icons/my_node.svg"));
+    }
+
+    #[test]
+    fn derive_godot_class_emits_icon_modifier() {
+        let item = venial::parse_item(quote! {
+            #[derive(GodotClass)]
+            #[class(base = Node, icon = "res://icons/my_node.svg")]
+            struct MyNode {
+                base: Base<Node>,
+            }
+        })
+        .expect("valid item");
+
+        let generated = derive_godot_class(item)
+            .expect("derive succeeds")
+            .to_string();
+
+        assert!(
+            generated.contains("with_icon"),
+            "missing icon modifier: {generated}"
+        );
+        assert!(
+            generated.contains("res://icons/my_node.svg"),
+            "missing icon path in generated code: {generated}"
+        );
+    }
+
+    #[test]
+    fn parse_class_without_icon_attribute() {
+        let attrs = parse_class(quote! {
+            #[class(base = Node)]
+            struct MyNode {
+                base: Base<Node>,
+            }
+        });
+
+        assert_eq!(attrs.icon, None);
     }
 }

@@ -124,6 +124,21 @@ use crate::util::{KvParser, bail, ident};
 /// ```
 ///
 ///
+/// # Editor icon
+/// Since Godot 4.4, a custom editor icon can be declared directly on the class with
+/// `#[class(icon = "...")]`. The path is relative to the Godot project (for example `res://icons/my_node.svg`):
+///
+/// ```no_run
+/// # use godot::prelude::*;
+/// #[derive(GodotClass)]
+/// #[class(init, base = Node2D, icon = "res://icons/my_node.svg")]
+/// struct MyStruct {}
+/// ```
+///
+/// This is equivalent to an entry in the `[icons]` section of the `.gdextension` file, but keeps the icon next to
+/// the Rust class. If both are specified, Godot's `.gdextension` entry takes precedence.
+///
+///
 /// # Properties and exports
 /// See also [book chapter _Registering properties_](https://godot-rust.github.io/book/register/properties.html#registering-properties).
 ///

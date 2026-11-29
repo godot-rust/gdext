@@ -10,6 +10,7 @@ use std::{any, ptr};
 
 use sys::{Global, GlobalGuard, GlobalLockError, interface_fn, out};
 
+use crate::builtin::GString;
 use crate::classes::ClassDb;
 use crate::init::InitLevel;
 use crate::meta::ClassId;
@@ -131,6 +132,9 @@ struct ClassRegistrationInfo {
     /// Godot low-level class creation parameters.
     godot_params: GodotCreationInfo,
 
+    /// Owns the Godot string pointed to by `godot_params.icon_path`.
+    icon_path_storage: Option<Box<GString>>,
+
     #[allow(dead_code)] // Currently unused; may be useful for diagnostics in the future.
     init_level: InitLevel,
     is_editor_plugin: bool,
@@ -212,6 +216,7 @@ pub(crate) fn register_class<
         user_virtual_fn: None,
         default_virtual_fn: None,
         godot_params,
+        icon_path_storage: None,
         init_level: T::INIT_LEVEL,
         is_editor_plugin: false,
         is_tool: false,
@@ -481,6 +486,7 @@ fn fill_class_info(item: ShardItem, c: &mut ClassRegistrationInfo) {
             is_editor_plugin,
             is_internal,
             is_instantiable,
+            icon_path,
             reference_fn,
             unreference_fn,
         }) => {
@@ -525,6 +531,18 @@ fn fill_class_info(item: ShardItem, c: &mut ClassRegistrationInfo) {
             {
                 c.godot_params.is_runtime =
                     sys::conv::bool_to_sys(crate::private::is_class_runtime(is_tool));
+            }
+
+            // `icon_path` was added to GDExtensionClassCreationInfo in Godot 4.4. On older
+            // versions there is nowhere to store it, so the attribute is simply ignored.
+            #[cfg(before_api = "4.4")]
+            let _ = icon_path;
+            #[cfg(since_api = "4.4")]
+            if let Some(icon_path) = icon_path {
+                let gstring = Box::new(GString::from(icon_path));
+                c.godot_params.icon_path =
+                    gstring.as_ref() as *const GString as *const sys::__GdextString;
+                c.icon_path_storage = Some(gstring);
             }
         }
 
@@ -753,6 +771,7 @@ fn default_registration_info(class_id: ClassId) -> ClassRegistrationInfo {
         register_singleton_fn: None,
         unregister_singleton_fn: None,
         godot_params: default_creation_info(),
+        icon_path_storage: None,
         init_level: InitLevel::Scene,
         is_editor_plugin: false,
         is_tool: false,
