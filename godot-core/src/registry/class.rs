@@ -10,6 +10,8 @@ use std::{any, ptr};
 
 use sys::{Global, GlobalGuard, GlobalLockError, interface_fn, out};
 
+#[cfg(since_api = "4.4")]
+use crate::builtin::GString;
 use crate::classes::ClassDb;
 use crate::init::InitLevel;
 use crate::meta::ClassId;
@@ -131,6 +133,10 @@ struct ClassRegistrationInfo {
     /// Godot low-level class creation parameters.
     godot_params: GodotCreationInfo,
 
+    /// Icon path as a Godot string; `godot_params.icon_path` points to this during registration.
+    #[cfg(since_api = "4.4")]
+    icon_path: Option<GString>,
+
     #[allow(dead_code)] // Currently unused; may be useful for diagnostics in the future.
     init_level: InitLevel,
     is_editor_plugin: bool,
@@ -212,6 +218,8 @@ pub(crate) fn register_class<
         user_virtual_fn: None,
         default_virtual_fn: None,
         godot_params,
+        #[cfg(since_api = "4.4")]
+        icon_path: None,
         init_level: T::INIT_LEVEL,
         is_editor_plugin: false,
         is_tool: false,
@@ -481,6 +489,7 @@ fn fill_class_info(item: ShardItem, c: &mut ClassRegistrationInfo) {
             is_editor_plugin,
             is_internal,
             is_instantiable,
+            icon_path,
             reference_fn,
             unreference_fn,
         }) => {
@@ -525,6 +534,15 @@ fn fill_class_info(item: ShardItem, c: &mut ClassRegistrationInfo) {
             {
                 c.godot_params.is_runtime =
                     sys::conv::bool_to_sys(crate::private::is_class_runtime(is_tool));
+            }
+
+            // `icon_path` was added to GDExtensionClassCreationInfo in Godot 4.4. On older
+            // versions there is nowhere to store it, so the attribute is simply ignored.
+            #[cfg(before_api = "4.4")]
+            let _ = icon_path;
+            #[cfg(since_api = "4.4")]
+            if let Some(icon_path) = icon_path {
+                c.icon_path = Some(GString::from(icon_path));
             }
         }
 
@@ -617,6 +635,14 @@ fn register_class_raw(mut info: ClassRegistrationInfo) {
     // ones generated alongside #[derive(GodotClass)]. The latter can also be null, if no OnReady is provided.
     if info.godot_params.get_virtual_func.is_none() {
         info.godot_params.get_virtual_func = info.user_virtual_fn.or(info.default_virtual_fn);
+    }
+
+    // Godot expects a pointer to a Godot string here. `info` is in its final location now, and
+    // Godot copies the string during registration, so pointing into `info.icon_path` is enough.
+    #[cfg(since_api = "4.4")]
+    if let Some(icon_path) = &info.icon_path {
+        info.godot_params.icon_path =
+            icon_path as *const GString as *const sys::__GdextString;
     }
 
     // The explicit () type notifies us if Godot API ever adds a return type.
@@ -753,6 +779,8 @@ fn default_registration_info(class_id: ClassId) -> ClassRegistrationInfo {
         register_singleton_fn: None,
         unregister_singleton_fn: None,
         godot_params: default_creation_info(),
+        #[cfg(since_api = "4.4")]
+        icon_path: None,
         init_level: InitLevel::Scene,
         is_editor_plugin: false,
         is_tool: false,
