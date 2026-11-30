@@ -262,6 +262,7 @@ function testweb() {
         --features "${features}" \
         -Zbuild-std --target wasm32-unknown-emscripten --color=always \
         2>&1 | grep -vE "unstable feature specified for \`-Ctarget-feature\`|generated 1 warning"
+    return ${PIPESTATUS[0]}
 }
 
 function cmd_test_web_t() {
