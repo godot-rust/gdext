@@ -30,7 +30,11 @@ const _: () = {
 
     sys::static_assert_eq_size_align!(RustVariant, sys::types::OpaqueVariant);
 
+    #[cfg(target_pointer_width = "32")]
+    assert!(std::mem::align_of::<RustVariant>() == 4);
+    #[cfg(target_pointer_width = "64")]
     assert!(std::mem::align_of::<RustVariant>() == 8);
+
     assert!(std::mem::offset_of!(RustVariant, type_tag) == 0);
     assert!(std::mem::offset_of!(RustVariant, data) == 8);
 
@@ -83,7 +87,8 @@ pub unsafe trait RustMarshal:
 ///
 /// **Shared types** (`Object`, `Array`, `Dictionary`, `GString`, etc.) are reference-counted and require FFI destruction, so this view only
 /// reads them; [`has_inplace_type()`][Self::has_inplace_type] distinguishes the two.
-#[repr(C, align(8))]
+#[cfg_attr(target_pointer_width = "32", repr(C, align(4)))]
+#[cfg_attr(target_pointer_width = "64", repr(C, align(8)))]
 pub struct RustVariant {
     // Godot stores the variant type as a C++ enum (32-bit signed). We use u32 here because the Rust binding may expose GDExtensionVariantType
     // as either i32 or u32 depending on platform. All valid type ordinals are non-negative (0..=38), so the cast between the two is always safe.
