@@ -5,8 +5,10 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-use crate::{classes::Os, obj::Singleton};
+use crate::classes::Os;
+use crate::obj::Singleton;
 
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct FeatureTag<'a> {
     tag: &'a str,
 }
