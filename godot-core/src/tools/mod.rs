@@ -11,11 +11,13 @@
 //! or better integrated with Rust.
 
 mod autoload;
+mod feature_tags;
 mod gfile;
 mod save_load;
 mod translate;
 
 pub use autoload::*;
+pub use feature_tags::*;
 pub use gfile::*;
 pub use save_load::*;
 pub use translate::*;
