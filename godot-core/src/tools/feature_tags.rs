@@ -79,7 +79,7 @@ impl<'a> FeatureTag<'a> {
     }
 
     pub fn has_builtin_feature(feature_tag: Self) -> bool {
-        return Os::singleton().has_feature(feature_tag.tag);
+        Os::singleton().has_feature(feature_tag.tag)
     }
 }
 
