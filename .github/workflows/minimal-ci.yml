@@ -204,7 +204,7 @@ jobs:
             # [version-sync] [[
             #  [include] current
             #  [line]             godot-prebuilt-patch: '$dotVersion'
-            godot-prebuilt-patch: '4.7'
+            godot-prebuilt-patch: '4.8'
             # ]]
             os: ubuntu-24.04
             godot-binary: godot.linuxbsd.editor.dev.x86_64
