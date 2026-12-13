@@ -90,6 +90,7 @@ impl_vector_fns!(Vector2i, glam::IVec2, i32, (x, y));
 impl_vector2x_fns!(Vector2i, Vector3i, i32);
 
 impl_vector_operators!(Vector2i, i32, (x, y));
+impl_integer_vector_operators!(Vector2i, (x, y));
 
 /// Formats the vector like Godot: `(x, y)`.
 impl fmt::Display for Vector2i {
@@ -144,6 +145,16 @@ mod test {
         let expected_json = "{\"x\":0,\"y\":0}";
 
         crate::builtin::test_utils::roundtrip(&vector, expected_json);
+    }
+
+    #[test]
+    fn rem() {
+        let mut a = Vector2i::new(7, -7);
+        assert_eq!(a % Vector2i::new(3, -4), Vector2i::new(1, -3));
+        assert_eq!(a % 3, Vector2i::new(1, -1));
+
+        a %= 3;
+        assert_eq!(a, Vector2i::new(1, -1));
     }
 
     #[test]
