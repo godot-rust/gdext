@@ -19,76 +19,72 @@
 // querying a handful of core functions, and then a non-null model for the full interface, once initialized.
 
 use crate as sys;
-#[cfg(not(target_family = "wasm"))]
 use crate::toolbox::read_version_string;
 
-// In WebAssembly, function references and data pointers live in different memory spaces, so trying to read the "memory"
-// at a function pointer (an index into a table) to heuristically determine which API we have (as is done below) won't work.
-#[cfg(target_family = "wasm")]
-pub fn ensure_static_runtime_compatibility(
-    _get_proc_address: sys::GDExtensionInterfaceGetProcAddress,
-) {
-}
-
-#[cfg(not(target_family = "wasm"))]
 pub fn ensure_static_runtime_compatibility(
     get_proc_address: sys::GDExtensionInterfaceGetProcAddress,
 ) {
     let api_version_str = crate::GdextBuild::godot_static_version_string();
-
-    // In Godot 4.0.x, before the new GetProcAddress mechanism, the init function looked as follows.
-    // In place of the `get_proc_address` function pointer, the `p_interface` data pointer was passed.
-    //
-    // typedef GDExtensionBool (*GDExtensionInitializationFunction)(
-    //     const GDExtensionInterface *p_interface,
-    //     GDExtensionClassLibraryPtr p_library,
-    //     GDExtensionInitialization *r_initialization
-    // );
-    //
-    // Also, the GDExtensionInterface struct was beginning with these fields:
-    //
-    // typedef struct {
-    //     uint32_t version_major;
-    //     uint32_t version_minor;
-    //     uint32_t version_patch;
-    //     const char *version_string;
-    //     ...
-    // } GDExtensionInterface;
-    //
-    // As a result, we can try to interpret the function pointer as a legacy GDExtensionInterface data pointer and check if the
-    // first fields have values version_major=4 and version_minor=0. This might be deep in UB territory, but the alternative is
-    // to not be able to detect Godot 4.0.x at all, and run into UB anyway.
     let get_proc_address = get_proc_address.expect("get_proc_address unexpectedly null");
 
-    // Strictly speaking, this is NOT the type GDExtensionGodotVersion but a 4.0 legacy version of it. They have the exact same
-    // layout, and due to GDExtension's compatibility promise, the 4.1+ struct won't change; so we can reuse the type.
-    // We thus read u32 pointers (field by field).
-    let data_ptr = get_proc_address as *const u32; // crowbar it via `as` cast
+    // In WebAssembly, function references and data pointers live in different memory spaces, so trying to read the "memory"
+    // at a function pointer (an index into a table) to heuristically detect Godot 4.0.x won't work.
+    // Godot Web GDExtension support was introduced after 4.0.x anyway, so skip only the legacy 4.0.x probe on Wasm.
+    #[cfg(not(target_family = "wasm"))]
+    {
+        // In Godot 4.0.x, before the new GetProcAddress mechanism, the init function looked as follows.
+        // In place of the `get_proc_address` function pointer, the `p_interface` data pointer was passed.
+        //
+        // typedef GDExtensionBool (*GDExtensionInitializationFunction)(
+        //     const GDExtensionInterface *p_interface,
+        //     GDExtensionClassLibraryPtr p_library,
+        //     GDExtensionInitialization *r_initialization
+        // );
+        //
+        // Also, the GDExtensionInterface struct was beginning with these fields:
+        //
+        // typedef struct {
+        //     uint32_t version_major;
+        //     uint32_t version_minor;
+        //     uint32_t version_patch;
+        //     const char *version_string;
+        //     ...
+        // } GDExtensionInterface;
+        //
+        // As a result, we can try to interpret the function pointer as a legacy GDExtensionInterface data pointer and check if the
+        // first fields have values version_major=4 and version_minor=0. This might be deep in UB territory, but the alternative is
+        // to not be able to detect Godot 4.0.x at all, and run into UB anyway.
 
-    // SAFETY: borderline UB, but on Desktop systems, we should be able to reinterpret function pointers as data.
-    // On 64-bit systems, a function pointer is typically 8 bytes long, meaning we can interpret 8 bytes of it.
-    // On 32-bit systems, we can only read the first 4 bytes safely. If that happens to have value 4 (exceedingly unlikely for
-    // a function pointer), it's likely that it's the actual version and we run 4.0.x. In that case, read 4 more bytes.
-    let major = unsafe { data_ptr.read() };
-    if major == 4 {
-        // SAFETY: see above.
-        let minor = unsafe { data_ptr.offset(1).read() };
-        if minor == 0 {
-            let data_ptr = get_proc_address as *const sys::GDExtensionGodotVersion; // Always v1 of the struct.
+        // Strictly speaking, this is NOT the type GDExtensionGodotVersion but a 4.0 legacy version of it. They have the exact same
+        // layout, and due to GDExtension's compatibility promise, the 4.1+ struct won't change; so we can reuse the type.
+        // We thus read u32 pointers (field by field).
+        let data_ptr = get_proc_address as *const u32; // crowbar it via `as` cast
 
-            // SAFETY: at this point it's reasonably safe to say that we are indeed dealing with that version struct; read the whole.
-            let runtime_version_str = unsafe {
-                let data_ref = &*data_ptr;
-                read_version_string(data_ref.string)
-            };
+        // SAFETY: borderline UB, but on Desktop systems, we should be able to reinterpret function pointers as data.
+        // On 64-bit systems, a function pointer is typically 8 bytes long, meaning we can interpret 8 bytes of it.
+        // On 32-bit systems, we can only read the first 4 bytes safely. If that happens to have value 4 (exceedingly unlikely for
+        // a function pointer), it's likely that it's the actual version and we run 4.0.x. In that case, read 4 more bytes.
+        let major = unsafe { data_ptr.read() };
+        if major == 4 {
+            // SAFETY: see above.
+            let minor = unsafe { data_ptr.offset(1).read() };
+            if minor == 0 {
+                let data_ptr = get_proc_address as *const sys::GDExtensionGodotVersion; // Always v1 of the struct.
 
-            panic!(
-                "godot-rust compiled against a newer Godot version: {api_version_str}\n\
-                but loaded by legacy Godot binary, with version:   {runtime_version_str}\n\
-                \n\
-                Update your Godot engine version, or read https://godot-rust.github.io/book/toolchain/compatibility.html.\n\
-                \n"
-            );
+                // SAFETY: at this point it's reasonably safe to say that we are indeed dealing with that version struct; read the whole.
+                let runtime_version_str = unsafe {
+                    let data_ref = &*data_ptr;
+                    read_version_string(data_ref.string)
+                };
+
+                panic!(
+                    "godot-rust compiled against a newer Godot version: {api_version_str}\n\
+                    but loaded by legacy Godot binary, with version:   {runtime_version_str}\n\
+                    \n\
+                    Update your Godot engine version, or read https://godot-rust.github.io/book/toolchain/compatibility.html.\n\
+                    \n"
+                );
+            }
         }
     }
 
