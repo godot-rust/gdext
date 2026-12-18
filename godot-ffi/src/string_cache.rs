@@ -19,6 +19,10 @@ pub struct StringCache<'a> {
     builtin_lifecycle: &'a sys::BuiltinLifecycleTable,
 }
 
+// SAFETY: `StringCache` only mutates its `HashMap` via `&mut self` (so callers must synchronize access, e.g. via `Mutex`).
+// Godot's underlying `StringName` table is thread-safe, and `interface`/`builtin_lifecycle` are immutable engine function tables.
+unsafe impl Send for StringCache<'_> {}
+
 impl<'a> StringCache<'a> {
     pub fn new(
         interface: &'a sys::GDExtensionInterface,

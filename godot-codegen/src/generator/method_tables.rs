@@ -422,22 +422,43 @@ fn make_method_table(info: IndexedMethodTable) -> TokenStream {
     // Assumes that inits already have a trailing comma.
     // This is necessary because some generators emit multiple lines (statements) per element.
     let safety_doc = make_load_safety_doc();
+    let (cell_import, cell_ctor, lock_expr, extra_impls) = if cfg!(feature = "experimental-threads")
+    {
+        (
+            quote! { use std::sync::Mutex; },
+            quote! { Mutex },
+            quote! { self.inner.lock().unwrap() },
+            // SAFETY: `InnerTable` is only accessed while holding the `Mutex`. `StringCache` is `Send`,
+            // and Godot method-bind / builtin function pointers are immutable process-lifetime handles.
+            quote! { unsafe impl Send for InnerTable {} },
+        )
+    } else {
+        (
+            quote! { use std::cell::RefCell; },
+            quote! { RefCell },
+            quote! { self.inner.borrow_mut() },
+            TokenStream::new(),
+        )
+    };
+
     quote! {
         #imports
         use crate::StringCache;
         use std::collections::HashMap;
-        use std::cell::RefCell;
+        #cell_import
 
-        // Exists to be stored inside RefCell.
+        // Exists to be stored inside RefCell / Mutex.
         struct InnerTable {
             // 'static because at this point, the interface and lifecycle tables are globally available.
             string_cache: StringCache<'static>,
             function_pointers: HashMap<#lazy_key_type, #fptr_type>,
         }
 
+        #extra_impls
+
         // Note: get_method_bind and other function pointers could potentially be stored as fields in table, to avoid interface_fn!.
         pub struct #table_name {
-            inner: RefCell<InnerTable>,
+            inner: #cell_ctor<InnerTable>,
         }
 
         impl #table_name {
@@ -453,7 +474,7 @@ fn make_method_table(info: IndexedMethodTable) -> TokenStream {
                 };
 
                 Self {
-                    inner: RefCell::new(InnerTable {
+                    inner: #cell_ctor::new(InnerTable {
                         string_cache: StringCache::new(interface, lifecycle_table),
                         function_pointers: HashMap::new(),
                     }),
@@ -462,7 +483,7 @@ fn make_method_table(info: IndexedMethodTable) -> TokenStream {
 
             #[inline(always)]
             pub fn fptr_by_key(&self, key: #lazy_key_type) -> #fptr_type {
-                let mut guard = self.inner.borrow_mut();
+                let mut guard = #lock_expr;
                 let inner = &mut *guard;
                 *inner.function_pointers.entry(key.clone()).or_insert_with(|| {
                     #lazy_method_init
