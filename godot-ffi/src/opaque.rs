@@ -26,3 +26,12 @@ pub struct Opaque<const N: usize> {
     storage: [u8; N],
     marker: std::marker::PhantomData<*const u8>, // disable Send/Sync
 }
+
+/// Like [`Opaque`], but always 8-byte aligned even on 32-bit targets (such as `wasm32`), matching
+/// Godot C++ types that contain 64-bit fields (`int64_t`, `uint64_t`, `double`).
+#[repr(C, align(8))]
+#[derive(Copy, Clone)]
+pub struct OpaqueAlign8<const N: usize> {
+    storage: [u8; N],
+    marker: std::marker::PhantomData<*const u8>, // disable Send/Sync
+}

@@ -157,8 +157,18 @@ fn make_opaque_type(godot_original_name: &str, size: usize) -> TokenStream {
 
     // Capitalize: "int" -> "Int".
     let ident = format_ident!("Opaque{}{}", first.to_ascii_uppercase(), rest);
+
+    // Godot types containing 64-bit fields (int64_t, uint64_t, double) require 8-byte alignment
+    // even on 32-bit targets like wasm32.
+    let opaque_ty = match godot_original_name {
+        "Variant" | "Callable" | "Signal" | "int" | "float" | "RID" => {
+            quote! { crate::opaque::OpaqueAlign8<#size> }
+        }
+        _ => quote! { crate::opaque::Opaque<#size> },
+    };
+
     quote! {
-        pub type #ident = crate::opaque::Opaque<#size>;
+        pub type #ident = #opaque_ty;
     }
 }
 
