@@ -117,9 +117,9 @@ use binding::{
     initialize_class_editor_method_table, initialize_class_scene_method_table,
     initialize_class_servers_method_table, runtime_metadata,
 };
-#[cfg(not(wasm_nothreads))]
-use thread_ids::MAIN_THREAD_ID;
 pub use thread_ids::current_thread_id;
+#[cfg(not(wasm_nothreads))]
+use thread_ids::main_thread_id_cell;
 
 mod thread_ids {
     use std::thread::{self, ThreadId};
@@ -128,7 +128,12 @@ mod thread_ids {
     use crate::ManualInitCell;
 
     #[cfg(not(wasm_nothreads))]
-    pub(super) static MAIN_THREAD_ID: ManualInitCell<ThreadId> = ManualInitCell::new();
+    #[cfg_attr(not(target_family = "wasm"), inline(always))]
+    #[cfg_attr(target_family = "wasm", inline(never))]
+    pub(super) fn main_thread_id_cell() -> &'static ManualInitCell<ThreadId> {
+        static MAIN_THREAD_ID: ManualInitCell<ThreadId> = ManualInitCell::new();
+        &MAIN_THREAD_ID
+    }
 
     // Cache thread ID for perf reasons, comparison:
     // * direct, Arc refcount      -- thread::current().id()                                               2.250 ns/call
@@ -141,7 +146,9 @@ mod thread_ids {
         static CURRENT_THREAD_ID: ThreadId = thread::current().id();
     }
 
-    #[inline(always)] // Ensure no overhead -> only thread-local load.
+    // On Wasm, avoid inlining TLS access across crates so `CURRENT_THREAD_ID` stays internal to each side module.
+    #[cfg_attr(not(target_family = "wasm"), inline(always))] // Ensure no overhead -> only thread-local load.
+    #[cfg_attr(target_family = "wasm", inline(never))]
     pub fn current_thread_id() -> ThreadId {
         CURRENT_THREAD_ID.with(|id| *id)
     }
@@ -253,7 +260,7 @@ pub unsafe fn initialize(
     // SAFETY: We set the main thread ID exactly once here and never again.
     #[cfg(not(wasm_nothreads))]
     unsafe {
-        MAIN_THREAD_ID.set(current_thread_id())
+        main_thread_id_cell().set(current_thread_id())
     };
 
     // Before anything else: if we run into a Godot binary that's compiled differently from gdext, proceeding would be UB -> panic.
@@ -349,9 +356,10 @@ pub unsafe fn deinitialize() {
     // MACOS-PARTIAL-RELOAD: Clear the main thread ID to allow re-initialization during hot reload.
     #[cfg(not(wasm_nothreads))]
     {
-        if MAIN_THREAD_ID.is_initialized() {
+        let main_thread_id = main_thread_id_cell();
+        if main_thread_id.is_initialized() {
             // SAFETY: initialized + unique caller.
-            unsafe { MAIN_THREAD_ID.clear() };
+            unsafe { main_thread_id.clear() };
         }
     }
 
@@ -656,15 +664,17 @@ pub unsafe fn godot_has_feature(
 /// # Panics
 /// - If it is called before the engine bindings have been initialized.
 #[cfg(not(wasm_nothreads))]
-#[inline(always)] // Called on every FFI call through is_main_thread(). The assert's panic path stays outlined.
+#[cfg_attr(not(target_family = "wasm"), inline(always))] // Called on every FFI call through is_main_thread(). The assert's panic path stays outlined.
+#[cfg_attr(target_family = "wasm", inline(never))]
 pub fn main_thread_id() -> std::thread::ThreadId {
+    let main_thread_id = main_thread_id_cell();
     assert!(
-        MAIN_THREAD_ID.is_initialized(),
+        main_thread_id.is_initialized(),
         "Godot engine not available; make sure you are not calling it from unit/doc tests"
     );
 
     // SAFETY: We initialized the cell during library initialization, before any other code is executed.
-    let thread_id = unsafe { MAIN_THREAD_ID.get_unchecked() };
+    let thread_id = unsafe { main_thread_id.get_unchecked() };
 
     *thread_id
 }
@@ -792,8 +802,9 @@ pub unsafe fn discover_main_thread() {
 
         // SAFETY: initialize must have already been called before this function is called. By clearing and setting the cell again we can reinitialize it.
         unsafe {
-            MAIN_THREAD_ID.clear();
-            MAIN_THREAD_ID.set(thread_id);
+            let main_thread_id = main_thread_id_cell();
+            main_thread_id.clear();
+            main_thread_id.set(thread_id);
         }
     }
 }

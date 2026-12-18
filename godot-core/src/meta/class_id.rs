@@ -25,12 +25,19 @@ use crate::obj::GodotClass;
 //
 
 /// Global cache of class names.
-static CLASS_ID_CACHE: Global<ClassIdCache> = Global::new(ClassIdCache::new);
+///
+/// Accessed through an `#[inline(never)]` function on Wasm so generic callers (`ClassId::new_cached`)
+/// do not promote the static to external linkage / `GOT.mem`, keeping multiple Rust GDExtensions isolated.
+#[cfg_attr(target_family = "wasm", inline(never))]
+fn class_id_cache() -> &'static Global<ClassIdCache> {
+    static CLASS_ID_CACHE: Global<ClassIdCache> = Global::new(ClassIdCache::new);
+    &CLASS_ID_CACHE
+}
 
 /// # Safety
 /// Must not use any `ClassId` APIs after this call.
 pub unsafe fn cleanup() {
-    CLASS_ID_CACHE.lock().clear();
+    class_id_cache().lock().clear();
 }
 
 // ----------------------------------------------------------------------------------------------------------------------------------------------
@@ -76,7 +83,7 @@ impl ClassId {
     // Without bounds.
     fn new_cached_inner<T: 'static>(init_fn: impl FnOnce() -> String) -> ClassId {
         let type_id = TypeId::of::<T>();
-        let mut cache = CLASS_ID_CACHE.lock();
+        let mut cache = class_id_cache().lock();
 
         // Check if already cached by type
         if let Some(global_index) = cache.get_by_type_id(type_id) {
@@ -115,7 +122,7 @@ impl ClassId {
     /// If the string contains non-ASCII characters and the Godot version is older than 4.4. From Godot 4.4 onwards, class names can be Unicode;
     /// See <https://github.com/godotengine/godot/pull/96501>.
     pub fn new_dynamic(class_name: impl Into<CowStr>) -> Self {
-        let mut cache = CLASS_ID_CACHE.lock();
+        let mut cache = class_id_cache().lock();
 
         cache.insert_class_id(class_name.into(), None, false)
     }
@@ -153,7 +160,7 @@ impl ClassId {
         );
 
         let source = Cow::Borrowed(class_name_str);
-        let mut cache = CLASS_ID_CACHE.lock();
+        let mut cache = class_id_cache().lock();
         cache.insert_class_id(source, None, true)
     }
 
@@ -169,7 +176,7 @@ impl ClassId {
 
     /// Returns an owned or borrowed `str` representing the class name.
     pub fn to_cow_str(&self) -> CowStr {
-        let cache = CLASS_ID_CACHE.lock();
+        let cache = class_id_cache().lock();
         let entry = cache.get_entry(self.global_index as usize);
         entry.rust_str.clone()
     }
@@ -183,7 +190,7 @@ impl ClassId {
 
     // Takes a closure because the mutex guard protects the reference; so the &StringName cannot leave the scope.
     fn with_string_name<R>(&self, func: impl FnOnce(&StringName) -> R) -> R {
-        let cache = CLASS_ID_CACHE.lock();
+        let cache = class_id_cache().lock();
         let entry = cache.get_entry(self.global_index as usize);
 
         let string_name = entry

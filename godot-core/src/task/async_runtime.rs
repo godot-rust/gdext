@@ -148,6 +148,12 @@ use crate::sys;
 /// ```
 #[doc(alias = "async")]
 pub fn spawn(future: impl Future<Output = ()> + 'static) -> TaskHandle {
+    spawn_boxed(Box::pin(future))
+}
+
+/// Non-generic entry point keeping `ASYNC_RUNTIME` internal to `godot-core` on Wasm (prevents `GOT.mem` sharing across side modules).
+#[cfg_attr(target_family = "wasm", inline(never))]
+fn spawn_boxed(future: Pin<Box<dyn Future<Output = ()>>>) -> TaskHandle {
     // Spawning new tasks is only allowed on the main thread for now.
     // We can not accept Sync + Send futures since all object references (i.e. Gd<T>) are not thread-safe. So a future has to remain on the
     // same thread it was created on. Godots signals on the other hand can be emitted on any thread, so it can't be guaranteed on which thread
@@ -161,7 +167,7 @@ pub fn spawn(future: impl Future<Output = ()> + 'static) -> TaskHandle {
     );
 
     let (task_handle, godot_waker) = ASYNC_RUNTIME.with_runtime_mut(move |rt| {
-        let task_handle = rt.add_task(Box::pin(future));
+        let task_handle = rt.add_task(future);
         let godot_waker = Arc::new(GodotWaker::new(
             task_handle.index,
             task_handle.id,

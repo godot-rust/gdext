@@ -22,6 +22,45 @@ thread_local! {
     static PENDING_STRONG_REFS: RefCell<HashMap<InstanceId, Gd<classes::RefCounted>>> = RefCell::new(HashMap::new());
 }
 
+/// Non-generic helper keeping `PENDING_STRONG_REFS` internal to `godot-core` on Wasm (prevents `GOT.mem` sharing across side modules).
+#[cfg_attr(target_family = "wasm", inline(never))]
+fn try_insert_pending_strong_ref(
+    instance_id: InstanceId,
+    make_ref: &mut dyn FnMut() -> Gd<classes::RefCounted>,
+) -> bool {
+    PENDING_STRONG_REFS.with(|refs| {
+        let mut pending_refs = refs.borrow_mut();
+        if let HashEntry::Vacant(e) = pending_refs.entry(instance_id) {
+            e.insert(make_ref());
+            true
+        } else {
+            false
+        }
+    })
+}
+
+/// Non-generic helper dropping any extra strong reference registered for `instance_id`.
+#[cfg_attr(target_family = "wasm", inline(never))]
+fn drop_pending_strong_ref(instance_id: InstanceId) {
+    PENDING_STRONG_REFS.with(|refs| {
+        let mut pending_refs = refs.borrow_mut();
+        let strong_ref = pending_refs.remove(&instance_id);
+        sys::strict_assert!(
+            strong_ref.is_some(),
+            "Base unexpectedly had its strong ref rug-pulled"
+        );
+
+        // Editor creates instances of given class for various purposes (getting class docs, default values...)
+        // and frees them instantly before our callable can be executed.
+        // Perform "weak" drop instead of "strong" one iff our instance is no longer valid.
+        if !instance_id.lookup_validity() {
+            strong_ref.unwrap().drop_weak();
+        }
+
+        // Triggers RawGd::drop() -> dec-ref -> possibly object destruction.
+    });
+}
+
 impl<T: GodotClass> Base<T> {
     #[doc(hidden)]
     pub(crate) fn to_init_gd_inner(&self) -> Gd<T> {
@@ -44,22 +83,17 @@ impl<T: GodotClass> Base<T> {
         // First time handing out a Gd<T>, we need to take measures to temporarily upgrade the Base's weak pointer to a strong one.
         // During the initialization phase (derived object being constructed), increment refcount by 1.
         let instance_id = self.obj.instance_id();
-        let mut defer_unref = false;
-        PENDING_STRONG_REFS.with(|refs| {
-            let mut pending_refs = refs.borrow_mut();
-            if let HashEntry::Vacant(e) = pending_refs.entry(instance_id) {
-                let strong_ref: Gd<T> = unsafe { Gd::from_obj_sys(self.obj.obj_sys()) };
+        let defer_unref = try_insert_pending_strong_ref(instance_id, &mut || {
+            let strong_ref: Gd<T> = unsafe { Gd::from_obj_sys(self.obj.obj_sys()) };
 
-                // T: Inherits<RefCounted> is confirmed by IS_REF_COUNTED check above.
-                // Transfer ownership via owned_cast (no refcount change): original Gd<T> is consumed.
-                let raw = strong_ref
-                    .raw
-                    .owned_cast::<classes::RefCounted>()
-                    .expect("IS_REF_COUNTED guarantees T inherits RefCounted");
+            // T: Inherits<RefCounted> is confirmed by IS_REF_COUNTED check above.
+            // Transfer ownership via owned_cast (no refcount change): original Gd<T> is consumed.
+            let raw = strong_ref
+                .raw
+                .owned_cast::<classes::RefCounted>()
+                .expect("IS_REF_COUNTED guarantees T inherits RefCounted");
 
-                e.insert(Gd { raw });
-                defer_unref = true;
-            }
+            Gd { raw }
         });
 
         // Only defer the drop-strong-ref function if we actually inserted the pending strong-ref.
@@ -67,7 +101,7 @@ impl<T: GodotClass> Base<T> {
         if defer_unref {
             let name = format!("Base<{}> deferred unref", T::class_id());
             let callable = Callable::from_once_fn(name, move |_args| {
-                Self::drop_strong_ref(instance_id);
+                drop_pending_strong_ref(instance_id);
             });
 
             // Use Callable::call_deferred() instead of Gd::apply_deferred(). The latter implicitly borrows &mut self,
@@ -76,27 +110,6 @@ impl<T: GodotClass> Base<T> {
         }
 
         (*self.obj).clone()
-    }
-
-    /// Drops any extra strong references, possibly causing object destruction.
-    fn drop_strong_ref(instance_id: InstanceId) {
-        PENDING_STRONG_REFS.with(|refs| {
-            let mut pending_refs = refs.borrow_mut();
-            let strong_ref = pending_refs.remove(&instance_id);
-            sys::strict_assert!(
-                strong_ref.is_some(),
-                "Base unexpectedly had its strong ref rug-pulled"
-            );
-
-            // Editor creates instances of given class for various purposes (getting class docs, default values...)
-            // and frees them instantly before our callable can be executed.
-            // Perform "weak" drop instead of "strong" one iff our instance is no longer valid.
-            if !instance_id.lookup_validity() {
-                strong_ref.unwrap().drop_weak();
-            }
-
-            // Triggers RawGd::drop() -> dec-ref -> possibly object destruction.
-        });
     }
 
     /// Finalizes the initialization of this `Base<T>`.

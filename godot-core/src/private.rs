@@ -126,6 +126,7 @@ impl Drop for OutCallGuard {
 // ----------------------------------------------------------------------------------------------------------------------------------------------
 // Shard and global state handling
 
+#[cfg_attr(target_family = "wasm", inline(never))]
 pub fn next_class_id() -> u16 {
     static NEXT_CLASS_ID: atomic::AtomicU16 = atomic::AtomicU16::new(0);
     NEXT_CLASS_ID.fetch_add(1, atomic::Ordering::Relaxed)
@@ -143,7 +144,7 @@ pub(crate) fn iterate_docs_shards(mut visitor: impl FnMut(&DocsShard)) {
 #[cfg(feature = "codegen-full")] // Remove if used in other scenarios.
 pub(crate) fn find_inherent_impl(class_id: crate::meta::ClassId) -> Option<InherentImpl> {
     // We do this manually instead of using `iterate_shards()` because we want to break as soon as we find a match.
-    let shards = __GODOT_SHARD_REGISTRY.lock().unwrap();
+    let shards = __GODOT_SHARD_REGISTRY::lock();
 
     shards.iter().find_map(|elem| {
         if elem.class_id == class_id

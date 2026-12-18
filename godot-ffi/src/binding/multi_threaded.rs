@@ -27,7 +27,10 @@ pub(super) struct BindingStorage {
 
 impl BindingStorage {
     /// Get the static binding storage.
-    #[inline(always)]
+    // On Wasm, prevent cross-crate inlining so `BINDING` keeps internal linkage instead of becoming a
+    // `GOT.mem` import shared across independent Rust GDExtension side modules.
+    #[cfg_attr(not(target_family = "wasm"), inline(always))]
+    #[cfg_attr(target_family = "wasm", inline(never))]
     fn storage() -> &'static Self {
         static BINDING: BindingStorage = BindingStorage {
             initialized: AtomicBool::new(false),
