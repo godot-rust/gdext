@@ -157,9 +157,8 @@ pub(super) fn is_godot_type_deleted(godot_ty: &str) -> bool {
     // Do not hardcode a list of OpenXR classes, as more may be added in future Godot versions; instead use prefix.
     if godot_ty.starts_with("OpenXR") {
         let target_os = std::env::var("CARGO_CFG_TARGET_OS");
-        match target_os.as_deref() {
-            Ok("ios") | Ok("visionos") | Ok("emscripten") => return true,
-            _ => {}
+        if matches!(target_os.as_deref(), Ok("ios") | Ok("visionos")) || is_target_wasm() {
+            return true;
         }
     }
 
@@ -176,7 +175,7 @@ pub(super) fn is_godot_type_deleted(godot_ty: &str) -> bool {
         // Only on Wasm.
         | "JavaScriptBridge"
         | "JavaScriptObject"
-        => !cfg!(target_os = "emscripten"),
+        => !is_target_wasm(),
 
         // Thread APIs.
         | "Thread"
@@ -196,6 +195,14 @@ pub(super) fn is_godot_type_deleted(godot_ty: &str) -> bool {
     // * Internal classes were accidentally exposed < 4.2: https://github.com/godotengine/godot/pull/80852: FramebufferCacheRD,
     //   GDScriptEditorTranslationParserPlugin, GDScriptNativeClass, GLTFDocumentExtensionPhysics, GLTFDocumentExtensionTextureWebP,
     //   GodotPhysicsServer2D, GodotPhysicsServer3D, IPUnix, MovieWriterMJPEG, MovieWriterPNGWAV, ResourceFormatImporterSaver
+}
+
+/// Returns `true` when `build.rs` is generating code for a WebAssembly compilation target.
+///
+/// Uses `CARGO_CFG_TARGET_FAMILY` rather than `cfg!(...)`, because `godot-codegen` executes on the host during cross-compilation.
+fn is_target_wasm() -> bool {
+    std::env::var("CARGO_CFG_TARGET_FAMILY")
+        .is_ok_and(|families| families.split(',').any(|family| family == "wasm"))
 }
 
 #[rustfmt::skip]
