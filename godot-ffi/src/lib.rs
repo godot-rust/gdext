@@ -43,10 +43,13 @@
 // More validations in godot crate. #[cfg]s are checked in godot-core.
 
 #[cfg(all(
-    feature = "experimental-wasm-nothreads",
+    any(wasm_nothreads, feature = "experimental-wasm-nothreads"),
     feature = "experimental-threads"
 ))]
-compile_error!("Cannot use 'experimental-threads' with a nothreads Wasm build yet.");
+compile_error!(
+    "Cannot use `experimental-threads` on a single-threaded Wasm build;\n\
+    enable `-C target-feature=+atomics` and `-C link-args=-pthread` (and omit `experimental-wasm-nothreads`)."
+);
 
 // ----------------------------------------------------------------------------------------------------------------------------------------------
 

@@ -14,7 +14,6 @@ homepage = "https://godot-rust.github.io"
 api-custom = ["godot-bindings/api-custom"]
 api-custom-json = ["godot-bindings/api-custom-json"]
 codegen-full = ["godot/__codegen-full"]
-experimental-wasm = []
 register-docs = ["dep:markdown", "dep:litrs"]
 
 [lib]

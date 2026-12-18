@@ -84,7 +84,7 @@ pub fn attribute_gdextension(item: venial::Item) -> ParseResult<TokenStream> {
 
 /// Returns `true` if given crate is being used as a dependency for some other GDExtension.
 ///
-/// Dependencies shouldn't generate any code related to library registration (such as Wasm preregistration, entry point, hotreload workaround),
+/// Dependencies shouldn't generate any code related to library registration (such as entry point or hot-reload workaround),
 /// delegating this burden to the specified "main" GDExtension library instead.
 fn is_dependency_gdextension(implementor_ty: &venial::TypeExpr) -> bool {
     let Some(main_gdextension) = option_env!("GDRUST_MAIN_EXTENSION") else {

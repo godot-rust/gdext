@@ -142,10 +142,10 @@
 //!
 //! * **`lazy-function-tables`**
 //!
-//!   Instead of loading all engine function pointers at startup, load them lazily on first use. This reduces startup time and RAM usage, but
-//!   incurs additional overhead in each FFI call. Also, you lose the guarantee that once the library has booted, all function pointers are
-//!   truly available. Function calls may thus panic only at runtime, possibly in deeply nested code paths.
-//!   This feature is not yet thread-safe and can thus not be combined with `experimental-threads`.<br><br>
+//!   Instead of loading all engine function pointers at startup, load them lazily on first use. This reduces startup time, binary size
+//!   (especially for WebAssembly builds), and RAM usage, at the cost of a small lookup overhead per FFI call. Also, you lose the guarantee
+//!   that once the library has booted, all function pointers are truly available. Function calls may thus panic only at runtime, possibly in
+//!   deeply nested code paths.<br><br>
 //!
 //! * **`experimental-threads`**
 //!
@@ -155,22 +155,19 @@
 //!
 //! * **`experimental-wasm`**
 //!
-//!   Support for WebAssembly exports is still a work-in-progress and is not yet well tested. This feature is in place for users
-//!   to explicitly opt in to any instabilities or rough edges that may result.
+//!   Backwards-compatibility no-op feature. WebAssembly exports via `wasm32-unknown-emscripten` are now enabled by default without needing
+//!   an opt-in feature. Single-threaded builds work on **stable Rust** without `-Zbuild-std` (matching Godot 4.8+ Web `dlink` templates).
+//!   When loading multiple independent Rust GDExtensions in the same Web build, pass `-C link-args=-Wl,-Bsymbolic` to avoid dynamic-linker
+//!   symbol interposition.
 //!
 //!   Please read [Export to Web](https://godot-rust.github.io/book/toolchain/export-web.html) in the book.
-//!
-//!   By default, Wasm threads are enabled and require the flag `"-C", "link-args=-pthread"` in the `wasm32-unknown-unknown` target.
-//!   This must be kept in sync with Godot's Web export settings (threading support enabled). To disable it, use **additionally* the feature
-//!   `experimental-wasm-nothreads`.
-//!
-//!   It is recommended to use this feature in combination with `lazy-function-tables` to reduce the size of the generated Wasm binary.<br><br>
+//!   Using `lazy-function-tables` is still recommended for smaller `.wasm` binaries and faster link times.<br><br>
 //!
 //! * **`experimental-wasm-nothreads`**
 //!
-//!   Requires the `experimental-wasm` feature. Disables threading support for WebAssembly exports. This needs to be kept in sync with
-//!   Godot's Web export setting (threading support disabled), and must _not_ use the `"-C", "link-args=-pthread"` flag in the
-//!   `wasm32-unknown-unknown` target.<br><br>
+//!   Backwards-compatibility feature. Single-threaded WebAssembly builds are now detected automatically from the absence of
+//!   `-C target-feature=+atomics` on `wasm32-unknown-emscripten`, so enabling this feature is no longer required (though keeping it remains
+//!   supported and forces single-threaded Wasm mode).<br><br>
 //!
 //! * **`codegen-rustfmt`**
 //!
@@ -217,12 +214,6 @@ pub mod __docs;
 
 // Many validations are moved to godot-ffi. #[cfg]s are not emitted in this crate, so move checks for those up to godot-core.
 
-#[cfg(all(target_family = "wasm", not(feature = "experimental-wasm")))]
-compile_error!(
-    "Wasm target requires opt-in via `experimental-wasm` Cargo feature;\n\
-    keep in mind that this is work in progress."
-);
-
 // See also https://github.com/godotengine/godot/issues/86346.
 // Could technically be moved to godot-codegen to reduce time-to-failure slightly, but would scatter validations even more.
 #[cfg(all(
@@ -235,9 +226,9 @@ compile_error!(
 See: https://github.com/godotengine/godot/issues/86346"
 );
 
-// On non-Emscripen targets, wasm-ld will insert a call to __wasm_call_ctors (which calls all constructors) to the start all exported functions,
-// if it detects that __wasm_call_ctors is never called and not exported. This could cause constructors to run multiple times.
-// Emscripen should always export __wasm_call_ctors and call it at runtime.
+// On non-Emscripten targets, wasm-ld will insert a call to __wasm_call_ctors (which calls all constructors) to the start of all exported
+// functions, if it detects that __wasm_call_ctors is never called and not exported. This could cause constructors to run multiple times.
+// Emscripten always exports __wasm_call_ctors and calls it at runtime.
 // See https://github.com/godot-rust/gdext/pull/1476 for more info and links.
 #[cfg(all(target_family = "wasm", not(target_os = "emscripten")))]
 compile_error!("Wasm targets not using Emscripten are not supported.");
