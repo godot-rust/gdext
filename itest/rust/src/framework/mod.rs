@@ -132,10 +132,12 @@ pub struct TestContext {
 }
 
 /// Utility to assert that something can be sent between threads.
+#[cfg(not(wasm_nothreads))]
 pub struct ThreadCrosser<T> {
     value: T,
 }
 
+#[cfg(not(wasm_nothreads))]
 impl<T> ThreadCrosser<T> {
     pub fn new(value: T) -> Self {
         Self { value }
@@ -148,6 +150,7 @@ impl<T> ThreadCrosser<T> {
     }
 }
 
+#[cfg(not(wasm_nothreads))]
 unsafe impl<T> Send for ThreadCrosser<T> {}
 
 #[derive(Copy, Clone)]
@@ -324,6 +327,7 @@ where
 }
 
 /// Synchronously run a thread and return result. Panics are propagated to caller thread.
+#[cfg(not(wasm_nothreads))]
 #[track_caller]
 pub fn quick_thread<R, F>(f: F) -> R
 where

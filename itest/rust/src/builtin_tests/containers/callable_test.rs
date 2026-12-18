@@ -411,11 +411,14 @@ pub mod custom_callable {
 
     use godot::builtin::{RustCallable, VarDictionary};
     use godot::prelude::Signal;
+    #[cfg(not(wasm_nothreads))]
     use godot::sys;
     use godot::sys::GdextBuild;
 
     use super::*;
-    use crate::framework::{ThreadCrosser, assert_eq_self, quick_thread, suppress_panic_log};
+    #[cfg(not(wasm_nothreads))]
+    use crate::framework::{ThreadCrosser, quick_thread};
+    use crate::framework::{assert_eq_self, suppress_panic_log};
 
     #[itest]
     fn callable_from_fn() {
@@ -436,6 +439,7 @@ pub mod custom_callable {
 
     // Without this feature, any access to the global binding from another thread fails; so the from_fn() cannot be tested in isolation.
     #[itest]
+    #[cfg(not(wasm_nothreads))]
     fn callable_from_fn_crossthread() {
         // This static is a workaround for not being able to propagate failed `Callable` invocations as panics.
         // See note in itest callable_call() for further info.

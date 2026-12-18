@@ -44,7 +44,10 @@ fn multi_thread_test() {
 
     use godot::builtin::{Color, Vector2};
 
-    let threads = (0..10)
+    // Godot's Web export template defaults to a fixed Emscripten pthread pool of 8 workers (shared with engine threads);
+    // spawning more threads than idle workers while blocking the main thread on `join()` deadlocks in browsers.
+    let thread_count = if cfg!(target_family = "wasm") { 2 } else { 10 };
+    let threads = (0..thread_count)
         .map(|_| {
             std::thread::spawn(|| {
                 let mut server = RenderingServer::singleton();

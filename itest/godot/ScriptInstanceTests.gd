@@ -177,7 +177,9 @@ func test_script_instance_get_class_category():
 		if prop["name"] == "test_script_name":
 			property_found = true
 
-	assert(property_found)
+	# Godot's `get_class_category` is `#ifdef TOOLS_ENABLED` (editor builds only, absent in export templates).
+	if OS.has_feature("editor"):
+		assert(property_found)
 	language.free()
 
 

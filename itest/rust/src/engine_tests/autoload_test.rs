@@ -9,7 +9,9 @@ use godot::classes::Node;
 use godot::prelude::*;
 use godot::tools::{get_autoload_by_name, try_get_autoload_by_name};
 
-use crate::framework::{itest, quick_thread};
+use crate::framework::itest;
+#[cfg(not(wasm_nothreads))]
+use crate::framework::quick_thread;
 
 #[derive(GodotClass)]
 #[class(init, base=Node)]
@@ -67,6 +69,7 @@ fn autoload_try_get_named_bad_type() {
 }
 
 #[itest]
+#[cfg(not(wasm_nothreads))]
 fn autoload_from_other_thread() {
     use std::sync::{Arc, Mutex};
 

@@ -13,15 +13,29 @@ use godot::tools::GFile;
 
 use crate::framework::itest;
 
+// Exported Web builds mount `res://` as a read-only `.pck`, so write temporary files to `user://` on Wasm.
+#[cfg(target_family = "wasm")]
+const TEST_FULL_PATH: &str = "user://file_tests";
+#[cfg(not(target_family = "wasm"))]
 const TEST_FULL_PATH: &str = "res://file_tests";
 
 fn remove_test_file() {
-    let test_file_path = std::path::Path::new(concat!(
+    #[cfg(target_family = "wasm")]
+    let test_file_path = {
+        use godot::classes::Os;
+        use godot::obj::Singleton;
+
+        let user_dir = Os::singleton().get_user_data_dir().to_string();
+        std::path::PathBuf::from(user_dir).join("file_tests")
+    };
+    #[cfg(not(target_family = "wasm"))]
+    let test_file_path = std::path::PathBuf::from(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../godot/",
         "file_tests"
     ));
-    std::fs::remove_file(test_file_path)
+
+    std::fs::remove_file(&test_file_path)
         .unwrap_or_else(|_| panic!("couldn't remove test file: {}", test_file_path.display()));
 }
 

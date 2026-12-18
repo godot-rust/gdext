@@ -13,9 +13,27 @@ use godot::tools::{load, save, try_load, try_save};
 
 use crate::framework::itest;
 
+// Exported Web builds mount `res://` as a read-only `.pck`, so write temporary resources to `user://` on Wasm.
+#[cfg(target_family = "wasm")]
+const TEST_DIR: &str = "user://";
+#[cfg(not(target_family = "wasm"))]
+const TEST_DIR: &str = "res://";
+
 fn remove_test_file(file_name: &str) {
-    let godot_path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/"));
-    let file_path = godot_path.join(file_name);
+    #[cfg(target_family = "wasm")]
+    let file_path = {
+        use godot::classes::Os;
+        use godot::obj::Singleton;
+
+        let user_dir = Os::singleton().get_user_data_dir().to_string();
+        std::path::PathBuf::from(user_dir).join(file_name)
+    };
+    #[cfg(not(target_family = "wasm"))]
+    let file_path = {
+        let godot_path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/"));
+        godot_path.join(file_name)
+    };
+
     std::fs::remove_file(&file_path)
         .unwrap_or_else(|_| panic!("couldn't remove test file: {}", file_path.display()));
 }
@@ -33,7 +51,7 @@ struct SavedGame {
 #[class(base=Node, init)]
 struct GameLoader {
     // Test also more complex expressions.
-    #[init(load = &format!("res://{RESOURCE_NAME}"))]
+    #[init(load = &format!("{TEST_DIR}{RESOURCE_NAME}"))]
     game: OnReady<Gd<SavedGame>>,
 
     _base: Base<classes::Node>,
@@ -44,7 +62,7 @@ const FAULTY_PATH: &str = "no_such_path";
 
 #[itest]
 fn save_test() {
-    let res_path = format!("res://{RESOURCE_NAME}");
+    let res_path = format!("{TEST_DIR}{RESOURCE_NAME}");
 
     let resource = SavedGame::new_gd();
 
@@ -62,7 +80,7 @@ fn save_test() {
 #[itest]
 fn load_test() {
     let level = 2317;
-    let res_path = format!("res://{RESOURCE_NAME}");
+    let res_path = format!("{TEST_DIR}{RESOURCE_NAME}");
 
     let mut resource = SavedGame::new_gd();
     resource.bind_mut().set_level(level);
@@ -86,7 +104,7 @@ fn load_test() {
 
 #[itest]
 fn load_with_onready() {
-    let res_path = format!("res://{RESOURCE_NAME}");
+    let res_path = format!("{TEST_DIR}{RESOURCE_NAME}");
 
     let mut resource = SavedGame::new_gd();
     resource.bind_mut().set_level(555);
@@ -108,7 +126,7 @@ fn threaded_load_test() -> godot::task::TaskHandle {
 
     godot::task::spawn(async {
         let level = 2317;
-        let res_path = format!("res://{RESOURCE_NAME}");
+        let res_path = format!("{TEST_DIR}{RESOURCE_NAME}");
 
         let mut resource = SavedGame::new_gd();
         resource.bind_mut().set_level(level);

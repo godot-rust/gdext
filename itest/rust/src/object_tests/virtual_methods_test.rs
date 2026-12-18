@@ -760,14 +760,14 @@ impl IEditorPlugin for CustomEditorPlugin {
 ///
 /// `u64` doesn't have ToGodot/FromGodot implementations (not natively supported in GDScript),
 /// but engine virtual methods may use it via EngineToGodot/EngineFromGodot.
-#[cfg(feature = "codegen-full")]
+#[cfg(all(feature = "codegen-full", not(target_family = "wasm")))]
 #[derive(GodotClass)]
 #[class(init, tool, base=OpenXrExtensionWrapper)]
 struct VirtualU64Test {
     base: Base<godot::classes::OpenXrExtensionWrapper>,
 }
 
-#[cfg(feature = "codegen-full")]
+#[cfg(all(feature = "codegen-full", not(target_family = "wasm")))]
 #[godot_api]
 impl godot::classes::IOpenXrExtensionWrapper for VirtualU64Test {
     fn on_instance_created(&mut self, _instance: u64) {

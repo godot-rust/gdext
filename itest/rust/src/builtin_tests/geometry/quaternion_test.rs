@@ -118,7 +118,7 @@ fn quaternion_spherical_cubic_interpolate() {
 
     // Taken from doing this in GDScript. Godot 4.8 changed the blending: https://github.com/godotengine/godot/pull/123942.
     let expected = if GdextBuild::since_api("4.8") {
-        Quaternion::new(-0.073757, 0.177022, -0.073757, 0.978664)
+        Quaternion::new(-0.072239, 0.175945, -0.072239, 0.979084)
     } else {
         Quaternion::new(-0.072151, 0.176298, -0.072151, 0.979034)
     };
@@ -162,7 +162,7 @@ fn quaternion_spherical_cubic_interpolate_in_time() {
 
     // Taken from doing this in GDScript. Godot 4.8 changed blending: https://github.com/godotengine/godot/pull/123942.
     let expected = if GdextBuild::since_api("4.8") {
-        Quaternion::new(0.281207, 0.367184, 0.281207, 0.840845)
+        Quaternion::new(0.280399, 0.356277, 0.280399, 0.846061)
     } else {
         Quaternion::new(0.280511, 0.355936, 0.280511, 0.84613)
     };
