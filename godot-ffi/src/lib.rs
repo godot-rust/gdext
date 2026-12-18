@@ -81,6 +81,12 @@ mod opaque;
 mod shard_registry;
 mod string_cache;
 mod toolbox;
+#[cfg(all(
+    target_arch = "wasm32",
+    target_os = "unknown",
+    feature = "experimental-wasm-unknown"
+))]
+mod wasm_host_alloc;
 
 pub use atomic_enum::*;
 // Other
@@ -99,6 +105,12 @@ pub use global::*;
 pub use init_level::*;
 pub use string_cache::StringCache;
 pub use toolbox::*;
+#[cfg(all(
+    target_arch = "wasm32",
+    target_os = "unknown",
+    feature = "experimental-wasm-unknown"
+))]
+pub use wasm_host_alloc::WasmHostAllocator;
 
 pub use crate::godot_ffi::{ExtVariantType, GodotFfi, PtrcallType};
 
@@ -519,6 +531,7 @@ fn print_preamble(version: GDExtensionGodotVersion) {
 #[inline]
 pub unsafe fn load_class_method_table(api_level: InitLevel) {
     out!("Load class method table for level '{:?}'...", api_level);
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     let begin = std::time::Instant::now();
 
     #[cfg(not(feature = "codegen-lazy-fptrs"))]
@@ -605,14 +618,27 @@ pub unsafe fn load_class_method_table(api_level: InitLevel) {
         }
     }
 
-    let _elapsed = std::time::Instant::now() - begin;
-    out!(
-        "{:?} level: loaded {} classes and {} methods in {}s.",
-        api_level,
-        class_count,
-        method_count,
-        _elapsed.as_secs_f64()
-    );
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    {
+        let _elapsed = std::time::Instant::now() - begin;
+        out!(
+            "{:?} level: loaded {} classes and {} methods in {}s.",
+            api_level,
+            class_count,
+            method_count,
+            _elapsed.as_secs_f64()
+        );
+    }
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    {
+        let _ = (class_count, method_count);
+        out!(
+            "{:?} level: loaded {} classes and {} methods.",
+            api_level,
+            class_count,
+            method_count
+        );
+    }
 }
 
 /// # Safety

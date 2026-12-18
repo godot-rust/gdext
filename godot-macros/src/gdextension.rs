@@ -55,9 +55,21 @@ pub fn attribute_gdextension(item: venial::Item) -> ParseResult<TokenStream> {
 
     let impl_ty = &impl_decl.self_ty;
 
+    let wasm_unknown_allocator = if cfg!(feature = "experimental-wasm-unknown") {
+        quote! {
+            #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+            #[global_allocator]
+            static __GDEXT_WASM_HOST_ALLOCATOR: ::godot::sys::WasmHostAllocator =
+                ::godot::sys::WasmHostAllocator;
+        }
+    } else {
+        TokenStream::new()
+    };
+
     Ok(quote! {
         #deprecation
         #impl_decl
+        #wasm_unknown_allocator
 
         #[unsafe(no_mangle)]
         unsafe extern "C" fn #entry_point(

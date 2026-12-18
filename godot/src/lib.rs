@@ -169,6 +169,14 @@
 //!   `-C target-feature=+atomics` on `wasm32-unknown-emscripten`, so enabling this feature is no longer required (though keeping it remains
 //!   supported and forces single-threaded Wasm mode).<br><br>
 //!
+//! * **`experimental-wasm-unknown`**
+//!
+//!   Experimental zero-Emscripten WebAssembly support targeting `wasm32-unknown-unknown` as a `dylink.0` shared side module
+//!   (`-C relocation-model=pic -Zdefault-visibility=hidden -C link-arg=--shared -C link-arg=--experimental-pic -C link-arg=--allow-undefined -C link-arg=-Bsymbolic -C link-arg=--export=<entry_symbol> -C link-arg=--export=__wasm_call_ctors`
+//!   with nightly `-Zbuild-std`). Delegates heap allocations to Godot's exported `malloc`/`calloc`/`realloc`/`free`/`posix_memalign` via
+//!   `WasmHostAllocator` (removing the `emsdk` dependency and Emscripten version coupling, at the trade-off of `panic=abort` and
+//!   `wasm32-unknown-unknown`'s limited `std`).<br><br>
+//!
 //! * **`codegen-rustfmt`**
 //!
 //!   Use rustfmt to format generated binding code. Because rustfmt is so slow, this is detrimental to initial compile time.
@@ -229,9 +237,17 @@ See: https://github.com/godotengine/godot/issues/86346"
 // On non-Emscripten targets, wasm-ld will insert a call to __wasm_call_ctors (which calls all constructors) to the start of all exported
 // functions, if it detects that __wasm_call_ctors is never called and not exported. This could cause constructors to run multiple times.
 // Emscripten always exports __wasm_call_ctors and calls it at runtime.
+// Opt-in `wasm32-unknown-unknown` side modules avoid this by linking with `--shared --export=__wasm_call_ctors`.
 // See https://github.com/godot-rust/gdext/pull/1476 for more info and links.
-#[cfg(all(target_family = "wasm", not(target_os = "emscripten")))]
-compile_error!("Wasm targets not using Emscripten are not supported.");
+#[cfg(all(
+    target_family = "wasm",
+    not(target_os = "emscripten"),
+    not(all(target_os = "unknown", feature = "experimental-wasm-unknown"))
+))]
+compile_error!(
+    "Wasm targets not using Emscripten are not supported by default.\n\
+    Use `wasm32-unknown-emscripten`, or opt into `experimental-wasm-unknown` for `wasm32-unknown-unknown` side modules."
+);
 
 // ----------------------------------------------------------------------------------------------------------------------------------------------
 // Modules

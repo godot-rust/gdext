@@ -64,9 +64,12 @@ macro_rules! shard_execute_pre_main {
             #[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
             #[cfg_attr(target_os = "netbsd", unsafe(link_section = ".init_array"))]
             #[cfg_attr(target_os = "openbsd", unsafe(link_section = ".init_array"))]
-            // Emscripten
+            // Wasm (Emscripten and opt-in wasm32-unknown-unknown shared side modules):
             #[cfg_attr(
-                all(target_family = "wasm", target_os = "emscripten"),
+                all(
+                    target_family = "wasm",
+                    any(target_os = "emscripten", target_os = "unknown")
+                ),
                 unsafe(link_section = ".init_array")
             )]
             static __init: extern "C" fn() = {
