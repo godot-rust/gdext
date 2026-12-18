@@ -28,8 +28,10 @@ Commands:
     fmt           format code, fail if bad
     itest         run integration tests (from within Godot)
     test          run unit tests (no Godot needed)
-    test-web-t    run unit tests on web, threaded (requires node.js and emcc)
-    test-web-nt   run unit tests on web, nothreads (requires node.js and emcc)
+    test-web-t    run unit tests on web, threaded (requires node.js, emcc, nightly + rust-src)
+    test-web-nt   run unit tests on web, nothreads (requires node.js and emcc; uses stable Rust)
+    itest-web-t   run Godot Web integration tests, threaded (requires godot4, web templates, emcc, chromium, nightly)
+    itest-web-nt  run Godot Web integration tests, nothreads (requires godot4, web templates, emcc, chromium)
     bench         run benchmarks (from within Godot)
     clippy        validate clippy lints
     klippy        validate + fix clippy
@@ -43,6 +45,7 @@ Options:
                              any of the args (comma-separated). requires itest or bench.
         --editor             run integration tests in editor mode (passes -e to Godot). requires itest.
     -a, --api-version <ver>  specify the Godot API version to use (e.g. 4.3, 4.3.1).
+    --api-custom             use the local Godot binary's extension API ('godot/api-custom')
     --full                   run check with full codegen (all classes)
 
 Examples:
@@ -245,32 +248,83 @@ function run_itest_in_godot() {
     return $exitCode
 }
 
-# Usage: testweb <rustflags> <features>
+# Usage: testweb <mode: stable|nightly> <rustflags> <extra_features>
 function testweb() {
-    local rustflags="$1 -C link-args=-g"
-    local features="$2,godot/experimental-wasm,godot/lazy-function-tables"
+    local mode="$1"
+    local rustflags="$2 -C link-args=-g"
+    local features="godot/lazy-function-tables"
+    if [[ -n "$3" ]]; then
+        features="$3,$features"
+    fi
 
     # Avoid problems with emcc potentially writing to read-only dir.
     local cacheDir="$(realpath ./target)/emscripten_cache"
     mkdir -p "${cacheDir}"
 
+    local cargoCmd=(cargo)
+    local extraFlags=()
+    if [[ "$mode" == "nightly" ]]; then
+        cargoCmd=(cargo +nightly)
+        extraFlags=(-Zbuild-std)
+    fi
+
     # For runner env var, see https://github.com/rust-lang/cargo/issues/7471.
     # grep: filter out non-suppressable warnings about unstable Wasm features (atomics).
     run env CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_RUNNER=node \
         RUSTFLAGS="${rustflags}" EM_CACHE="${cacheDir}" \
-        cargo +nightly test "${extraCargoArgs[@]}" \
+        "${cargoCmd[@]}" test "${extraCargoArgs[@]}" \
         --features "${features}" \
-        -Zbuild-std --target wasm32-unknown-emscripten --color=always \
+        "${extraFlags[@]}" --target wasm32-unknown-emscripten --color=always \
         2>&1 | grep -vE "unstable feature specified for \`-Ctarget-feature\`|generated 1 warning"
+
+    # PIPESTATUS[0] is cargo's exit code; $? would only give grep's exit code (masking build/test failures).
+    return "${PIPESTATUS[0]}"
 }
 
 function cmd_test_web_t() {
     # More memory (256 MiB) needed for parallel godot-cell tests which spawn 70 threads each.
-    testweb "-C link-args=-pthread -C target-feature=+atomics -C link-args=-sINITIAL_MEMORY=268435456" ""
+    testweb "nightly" "-C link-args=-pthread -C target-feature=+atomics -C link-args=-sINITIAL_MEMORY=268435456" ""
 }
 
 function cmd_test_web_nt() {
-    testweb "" "godot/experimental-wasm-nothreads"
+    testweb "stable" "" ""
+}
+
+function cmd_itest_web_nt() {
+    local cacheDir="$(realpath ./target)/emscripten_cache"
+    mkdir -p "${cacheDir}"
+
+    run env RUSTFLAGS="-C link-args=-sSIDE_MODULE=2 -C relocation-model=pic -C link-args=-Wl,-Bsymbolic" \
+        EM_CACHE="${cacheDir}" \
+        cargo build -p itest "${extraCargoArgs[@]}" \
+        --features "godot/lazy-function-tables" \
+        --target wasm32-unknown-emscripten || return 1
+
+    run node misc/wasm-itest/run_web_itest.mjs \
+        --project itest/godot \
+        --no-threads \
+        --wasm-check-got target/wasm32-unknown-emscripten/debug/itest.wasm
+}
+
+function cmd_itest_web_t() {
+    local cacheDir="$(realpath ./target)/emscripten_cache"
+    local threadsTargetDir="$(realpath ./target)/wasm-threads"
+    mkdir -p "${cacheDir}" target/wasm32-unknown-emscripten/debug
+
+    run env RUSTFLAGS="-C link-args=-sSIDE_MODULE=2 -C link-args=-pthread -C target-feature=+atomics -C relocation-model=pic -C link-args=-Wl,-Bsymbolic" \
+        EM_CACHE="${cacheDir}" \
+        cargo +nightly build -Zbuild-std -p itest "${extraCargoArgs[@]}" \
+        --features "itest/experimental-threads,godot/lazy-function-tables" \
+        --target wasm32-unknown-emscripten \
+        --target-dir "${threadsTargetDir}" || return 1
+
+    cp "${threadsTargetDir}/wasm32-unknown-emscripten/debug/itest.wasm" \
+        target/wasm32-unknown-emscripten/debug/itest.threads.wasm
+
+    run node misc/wasm-itest/run_web_itest.mjs \
+        --project itest/godot \
+        --threads \
+        --wasm-check-got target/wasm32-unknown-emscripten/debug/itest.threads.wasm
 }
 
 function cmd_doc() {
@@ -396,7 +450,10 @@ while [[ $# -gt 0 ]]; do
             extraCargoArgs+=("--features" "godot/__codegen-full,itest/codegen-full")
             docCargoArgs+=("--features" "godot/__codegen-full")
             ;;
-        fmt | test | itest | bench | test-web-t | test-web-nt | clippy | klippy | doc | dok)
+        --api-custom)
+            extraCargoArgs+=("--features" "godot/api-custom")
+            ;;
+        fmt | test | itest | bench | test-web-t | test-web-nt | itest-web-t | itest-web-nt | clippy | klippy | doc | dok)
             cmds+=("$arg")
             ;;
         -f | --filter)
