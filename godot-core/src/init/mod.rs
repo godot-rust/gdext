@@ -39,22 +39,22 @@ pub fn is_editor_hint() -> bool {
 /// See also [`is_singleton_available()`] and [this section in `ExtensionLibrary`](../init/trait.ExtensionLibrary.html#availability-of-godot-apis-during-init-and-deinit).
 pub fn is_class_available<T: GodotClass>() -> bool {
     // If called when bindings are not yet/anymore initialized (e.g. in a global destructor), returns false.
-    CURRENT_INIT_LEVEL
-        .load()
-        .is_some_and(|level| T::INIT_LEVEL <= level)
+    current_init_level().is_some_and(|level| T::INIT_LEVEL <= level)
 }
 
 /// Returns the init level currently loaded, or `None` if bindings are not (yet/anymore) at a known level.
+#[cfg_attr(target_family = "wasm", inline(never))]
 pub(crate) fn current_init_level() -> Option<InitLevel> {
-    CURRENT_INIT_LEVEL.load()
+    current_init_level_cell().load()
 }
 
 /// Counter bumped on each full deinitialization, used to invalidate caches that hold pointers from a previous init cycle.
 ///
 /// A full deinit/reinit within the same library load would otherwise let a level-gated cache serve a stale pointer (same level, new
 /// instance). Comparing the cached generation against this one structurally rejects that.
+#[cfg_attr(target_family = "wasm", inline(never))]
 pub(crate) fn singleton_cache_generation() -> u64 {
-    SINGLETON_CACHE_GENERATION.load(Ordering::Acquire)
+    singleton_cache_generation_cell().load(Ordering::Acquire)
 }
 
 /// Test-only: bump the singleton-cache generation, forcing every singleton cache to miss on its next access (re-fetch via the slow path).
@@ -63,7 +63,7 @@ pub(crate) fn singleton_cache_generation() -> u64 {
 #[cfg(feature = "itest")]
 #[doc(hidden)]
 pub fn __invalidate_singleton_caches() {
-    SINGLETON_CACHE_GENERATION.fetch_add(1, Ordering::Release);
+    singleton_cache_generation_cell().fetch_add(1, Ordering::Release);
 }
 
 /// Return whether a certain singleton can currently be retrieved from Godot.
@@ -104,10 +104,20 @@ pub fn is_singleton_available<T: Singleton>() -> bool {
 
 use crate::signal::prune_stored_signal_connections;
 
-static CURRENT_INIT_LEVEL: sys::AtomicEnum<Option<InitLevel>> = sys::AtomicEnum::default();
+// Keep init-state statics inside `#[inline(never)]` accessors on Wasm so generic callers like
+// `is_class_available<T>` and `ffi_initialize_layer<E>` do not emit `GOT.mem` imports shared across side modules.
+#[cfg_attr(target_family = "wasm", inline(never))]
+fn current_init_level_cell() -> &'static sys::AtomicEnum<Option<InitLevel>> {
+    static CURRENT_INIT_LEVEL: sys::AtomicEnum<Option<InitLevel>> = sys::AtomicEnum::default();
+    &CURRENT_INIT_LEVEL
+}
 
 /// See [`singleton_cache_generation()`]. Bumped once per full deinit (lowest level unloaded).
-static SINGLETON_CACHE_GENERATION: AtomicU64 = AtomicU64::new(0);
+#[cfg_attr(target_family = "wasm", inline(never))]
+fn singleton_cache_generation_cell() -> &'static AtomicU64 {
+    static SINGLETON_CACHE_GENERATION: AtomicU64 = AtomicU64::new(0);
+    &SINGLETON_CACHE_GENERATION
+}
 
 #[repr(C)]
 struct InitUserData {
@@ -218,7 +228,11 @@ pub unsafe fn __gdext_load_library<E: ExtensionLibrary>(
     is_success.unwrap_or(0)
 }
 
-static LEVEL_SERVERS_CORE_LOADED: AtomicBool = AtomicBool::new(false);
+#[cfg_attr(target_family = "wasm", inline(never))]
+fn level_servers_core_loaded() -> &'static AtomicBool {
+    static LEVEL_SERVERS_CORE_LOADED: AtomicBool = AtomicBool::new(false);
+    &LEVEL_SERVERS_CORE_LOADED
+}
 
 unsafe extern "C" fn ffi_initialize_layer<E: ExtensionLibrary>(
     userdata: *mut std::ffi::c_void,
@@ -236,13 +250,13 @@ unsafe extern "C" fn ffi_initialize_layer<E: ExtensionLibrary>(
 
             // TODO: Remove this workaround once after the upstream issue is resolved.
             if level == InitLevel::Scene {
-                if !LEVEL_SERVERS_CORE_LOADED.load(Ordering::Relaxed) {
+                if !level_servers_core_loaded().load(Ordering::Relaxed) {
                     try_load::<E>(InitLevel::Core, userdata);
                     try_load::<E>(InitLevel::Servers, userdata);
                 }
             } else if level == InitLevel::Core {
                 // When it's normal initialization, the `Servers` level is normally initialized.
-                LEVEL_SERVERS_CORE_LOADED.store(true, Ordering::Relaxed);
+                level_servers_core_loaded().store(true, Ordering::Relaxed);
             }
 
             // SAFETY: Godot will call this from the main thread, after `__gdext_load_library` where the library is initialized,
@@ -269,7 +283,7 @@ unsafe extern "C" fn ffi_deinitialize_layer<E: ExtensionLibrary>(
         swallow_panics(&ctx, || {
             if level == InitLevel::Core {
                 // Once the CORE api is unloaded, reset the flag to initial state.
-                LEVEL_SERVERS_CORE_LOADED.store(false, Ordering::Relaxed);
+                level_servers_core_loaded().store(false, Ordering::Relaxed);
 
                 // Drop the userdata.
                 drop(Box::from_raw(userdata.cast::<InitUserData>()));
@@ -349,7 +363,7 @@ unsafe fn gdext_on_level_init(level: InitLevel, _userdata: &InitUserData) {
     }
 
     crate::registry::class::auto_register_classes(level);
-    CURRENT_INIT_LEVEL.store(Some(level));
+    current_init_level_cell().store(Some(level));
 }
 
 /// Aborts the process if a fatal startup error was collected (depending on runtime target).
@@ -402,14 +416,14 @@ fn gdext_on_level_deinit(level: InitLevel) {
     }
 
     crate::registry::class::unregister_classes(level);
-    CURRENT_INIT_LEVEL.store(previous_init_level(level));
+    current_init_level_cell().store(previous_init_level(level));
 
     if level == InitLevel::Core {
         // If lowest level is unloaded, call global deinitialization.
         // No business logic by itself, but ensures consistency if re-initialization (hot-reload on Linux) occurs.
 
         // Invalidate cached singleton pointers: a later reinit would reuse the same init level but fresh instances.
-        SINGLETON_CACHE_GENERATION.fetch_add(1, Ordering::Release);
+        singleton_cache_generation_cell().fetch_add(1, Ordering::Release);
 
         crate::task::cleanup();
         crate::tools::cleanup();

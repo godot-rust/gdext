@@ -467,6 +467,7 @@ mod manual_init_cell {
 
         /// Checks whether the cell contains a value.
         #[inline]
+        #[cfg_attr(wasm_nothreads, allow(dead_code))]
         pub fn is_initialized(&self) -> bool {
             // SAFETY: There are no `&mut` references, since only `set` can create one and this method cannot be called concurrently with `set`.
             let option = unsafe { &*self.cell.get() };

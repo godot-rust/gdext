@@ -181,8 +181,12 @@ jobs:
         include:
           - name: Threads
             command: test-web-t
+            rust-toolchain: nightly
+            rust-components: rust-src
           - name: No threads
             command: test-web-nt
+            rust-toolchain: stable
+            rust-components: ""
 
     steps:
       - uses: actions/checkout@v6
@@ -193,15 +197,17 @@ jobs:
       - name: "Install Rust"
         uses: ./.github/composite/rust
         with:
-          rust: nightly
-          components: rust-src
+          rust: ${{ matrix.rust-toolchain }}
+          components: ${{ matrix.rust-components }}
+
+      - name: "Add Wasm Emscripten target"
+        run: rustup target add wasm32-unknown-emscripten
 
       - name: "Install emscripten"
         env:
-          EMSCRIPTEN_SRC_REF: 4.0.13
-          EMSCRIPTEN_VERSION: 3.1.74
+          EMSCRIPTEN_VERSION: 6.0.12
         run: |
-          git clone https://github.com/emscripten-core/emsdk.git --depth 1 --branch "$EMSCRIPTEN_SRC_REF" --single-branch
+          git clone https://github.com/emscripten-core/emsdk.git --depth 1
           ./emsdk/emsdk install "$EMSCRIPTEN_VERSION"
           ./emsdk/emsdk activate "$EMSCRIPTEN_VERSION"
           source ./emsdk/emsdk_env.sh
@@ -209,6 +215,67 @@ jobs:
 
       - name: "Test (Wasm)"
         run: ./check.sh ${{ matrix.command }}
+
+  godot-itest-web:
+    name: godot-itest-web (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: No threads (stable)
+            command: itest-web-nt
+            rust-toolchain: stable
+            rust-components: ""
+          - name: Threads (nightly)
+            command: itest-web-t
+            rust-toolchain: nightly
+            rust-components: rust-src
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: "Install Rust"
+        uses: ./.github/composite/rust
+        with:
+          rust: ${{ matrix.rust-toolchain }}
+          components: ${{ matrix.rust-components }}
+
+      - name: "Add Wasm Emscripten target"
+        run: rustup target add wasm32-unknown-emscripten
+
+      - name: "Install emscripten"
+        env:
+          EMSCRIPTEN_VERSION: 6.0.12
+        run: |
+          git clone https://github.com/emscripten-core/emsdk.git --depth 1
+          ./emsdk/emsdk install "$EMSCRIPTEN_VERSION"
+          ./emsdk/emsdk activate "$EMSCRIPTEN_VERSION"
+          source ./emsdk/emsdk_env.sh
+          echo "$PATH" >> "$GITHUB_PATH"
+
+      - name: "Download Godot 4.8 & Web export templates"
+        env:
+          GODOT_VERSION: 4.8-stable
+          GODOT_TEMPLATE_DIR: 4.8.stable
+        run: |
+          mkdir -p "$HOME/.local/bin" "$HOME/.local/share/godot/export_templates/$GODOT_TEMPLATE_DIR"
+          $RETRY curl -L --fail -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/$GODOT_VERSION/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot-bin
+          chmod +x /tmp/godot-bin/Godot_v${GODOT_VERSION}_linux.x86_64
+          ln -sf /tmp/godot-bin/Godot_v${GODOT_VERSION}_linux.x86_64 "$HOME/.local/bin/godot4"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+          $RETRY curl -L --fail -o /tmp/templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/$GODOT_VERSION/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          unzip -q -j /tmp/templates.tpz "templates/web_*" "templates/version.txt" \
+            -d "$HOME/.local/share/godot/export_templates/$GODOT_TEMPLATE_DIR"
+          rm -f /tmp/godot.zip /tmp/templates.tpz
+
+      - name: "Run Godot Web integration tests"
+        run: ./check.sh --full --api-custom ${{ matrix.command }}
 
   miri-test:
     name: miri-test
@@ -551,8 +618,10 @@ jobs:
       - doc-lints
       - clippy
       - unit-test
+      - unit-test-web
       - miri-test
       - godot-itest
+      - godot-itest-web
       - cargo-deny-machete
       - license-guard
 

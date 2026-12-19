@@ -86,13 +86,20 @@ pub fn try_get_autoload_by_name<T>(autoload_name: &str) -> Result<Gd<T>, Convert
 where
     T: Inherits<Node>,
 {
+    let autoload_node = try_get_autoload_node(autoload_name)?;
+    cast_autoload(autoload_node, autoload_name)
+}
+
+/// Non-generic helper keeping `AUTOLOAD_CACHE` internal to `godot-core` on Wasm (prevents `GOT.mem` sharing across side modules).
+#[cfg_attr(target_family = "wasm", inline(never))]
+fn try_get_autoload_node(autoload_name: &str) -> Result<Gd<Node>, ConvertError> {
     ensure_main_thread()?;
 
     // Check cache first.
     let cached = AUTOLOAD_CACHE.with(|cache| cache.borrow().get(autoload_name).cloned());
 
     if let Some(cached_node) = cached {
-        return cast_autoload(cached_node, autoload_name);
+        return Ok(cached_node);
     }
 
     // Cache miss - fetch from scene tree.
@@ -125,8 +132,7 @@ where
             .insert(autoload_name.to_string(), autoload_node.clone());
     });
 
-    // Cast to requested type.
-    cast_autoload(autoload_node, autoload_name)
+    Ok(autoload_node)
 }
 
 // ----------------------------------------------------------------------------------------------------------------------------------------------

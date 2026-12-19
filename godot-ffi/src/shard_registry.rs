@@ -7,16 +7,36 @@
 
 //! Distributed self-registration of "shards" without central list.
 
-/// Declare a global registry for shards with a given name
+/// Declare a global registry for shards with a given name.
+///
+/// The backing `static` is kept private inside an `#[inline(never)]` accessor on Wasm so LLVM emits
+/// internal linkage rather than a `GOT.mem` import, preventing multiple Rust GDExtensions loaded in
+/// the same Emscripten runtime from sharing shard registries.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! shard_registry {
     ($vis:vis $registry:ident: $Type:ty) => {
-        #[used]
-        #[allow(non_upper_case_globals)]
+        #[allow(non_camel_case_types)]
         #[doc(hidden)]
-        $vis static $registry: std::sync::Mutex<Vec<$Type>>
-                             = std::sync::Mutex::new(Vec::new());
+        $vis struct $registry;
+
+        impl $registry {
+            #[cfg_attr(target_family = "wasm", inline(never))]
+            fn storage() -> &'static std::sync::Mutex<Vec<$Type>> {
+                static STORAGE: std::sync::Mutex<Vec<$Type>> = std::sync::Mutex::new(Vec::new());
+                &STORAGE
+            }
+
+            #[cfg_attr(target_family = "wasm", inline(never))]
+            pub fn push(shard: $Type) {
+                Self::storage().lock().unwrap().push(shard);
+            }
+
+            #[cfg_attr(target_family = "wasm", inline(never))]
+            pub fn lock() -> std::sync::MutexGuard<'static, Vec<$Type>> {
+                Self::storage().lock().unwrap()
+            }
+        }
     };
 }
 
@@ -44,9 +64,12 @@ macro_rules! shard_execute_pre_main {
             #[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
             #[cfg_attr(target_os = "netbsd", unsafe(link_section = ".init_array"))]
             #[cfg_attr(target_os = "openbsd", unsafe(link_section = ".init_array"))]
-            // Emscripten
+            // Wasm (Emscripten and opt-in wasm32-unknown-unknown shared side modules):
             #[cfg_attr(
-                all(target_family = "wasm", target_os = "emscripten"),
+                all(
+                    target_family = "wasm",
+                    any(target_os = "emscripten", target_os = "unknown")
+                ),
                 unsafe(link_section = ".init_array")
             )]
             static __init: extern "C" fn() = {
@@ -67,7 +90,7 @@ macro_rules! shard_execute_pre_main {
 macro_rules! shard_add {
     ( $registry:path; $shard:expr_2021 ) => {
         $crate::shard_execute_pre_main!({
-            $registry.lock().unwrap().push($shard);
+            <$registry>::push($shard);
         });
     };
 }
@@ -76,9 +99,7 @@ macro_rules! shard_add {
 #[macro_export]
 macro_rules! shard_foreach_inner {
     ( $registry:ident; $closure:expr_2021; $( $path_tt:tt )* ) => {
-        let guard = $( $path_tt )* $registry
-            .lock()
-            .unwrap();
+        let guard = $( $path_tt )* $registry::lock();
 
         for e in guard.iter() {
             #[allow(clippy::redundant_closure_call)]

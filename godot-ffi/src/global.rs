@@ -6,7 +6,26 @@
  */
 
 use std::cell::OnceCell;
+#[cfg(all(target_family = "wasm", not(target_feature = "atomics")))]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
+
+/// Guards against same-thread reentrant locking on single-threaded Wasm, where Emscripten's
+/// non-pthread `pthread_mutex_trylock` stub succeeds even when the mutex is already held.
+/// Zero-sized no-op on all other targets.
+struct ReentrancyGuard<'a> {
+    #[cfg(all(target_family = "wasm", not(target_feature = "atomics")))]
+    locked: &'a AtomicBool,
+    #[cfg(not(all(target_family = "wasm", not(target_feature = "atomics"))))]
+    _marker: std::marker::PhantomData<&'a ()>,
+}
+
+#[cfg(all(target_family = "wasm", not(target_feature = "atomics")))]
+impl Drop for ReentrancyGuard<'_> {
+    fn drop(&mut self) {
+        self.locked.store(false, Ordering::Relaxed);
+    }
+}
 
 /// Ergonomic global variables.
 ///
@@ -28,6 +47,8 @@ pub struct Global<T> {
     // When needed, this could be changed to use RwLock and separate read/write guards.
     value: Mutex<OnceCell<T>>,
     init_fn: fn() -> T,
+    #[cfg(all(target_family = "wasm", not(target_feature = "atomics")))]
+    locked: AtomicBool,
 }
 
 impl<T> Global<T> {
@@ -39,7 +60,27 @@ impl<T> Global<T> {
         Self {
             value: Mutex::new(OnceCell::new()),
             init_fn,
+            #[cfg(all(target_family = "wasm", not(target_feature = "atomics")))]
+            locked: AtomicBool::new(false),
         }
+    }
+
+    #[cfg(all(target_family = "wasm", not(target_feature = "atomics")))]
+    fn try_acquire_reentrancy(&self) -> Option<ReentrancyGuard<'_>> {
+        if self.locked.swap(true, Ordering::Relaxed) {
+            None
+        } else {
+            Some(ReentrancyGuard {
+                locked: &self.locked,
+            })
+        }
+    }
+
+    #[cfg(not(all(target_family = "wasm", not(target_feature = "atomics"))))]
+    fn try_acquire_reentrancy(&self) -> Option<ReentrancyGuard<'_>> {
+        Some(ReentrancyGuard {
+            _marker: std::marker::PhantomData,
+        })
     }
 
     /// Create `Global<T>` with `T::default()` as initialization function.
@@ -60,12 +101,15 @@ impl<T> Global<T> {
     /// If the initialization function panics. Once that happens, the global is considered poisoned and all future calls to `lock()` will panic.
     /// This can currently not be recovered from.
     pub fn lock(&self) -> GlobalGuard<'_, T> {
+        let reentrancy_guard = self
+            .try_acquire_reentrancy()
+            .expect("Global<T> is already locked on this thread");
         let guard = self.value.lock().unwrap_or_else(PoisonError::into_inner);
         guard.get_or_init(self.init_fn);
 
         // SAFETY: `get_or_init()` has already panicked if it wants to, propagating the panic to its caller,
         // so the object is guaranteed to be initialized.
-        unsafe { GlobalGuard::new_unchecked(guard) }
+        unsafe { GlobalGuard::new_unchecked(guard, reentrancy_guard) }
     }
 
     /// Non-blocking access with error introspection.
@@ -73,6 +117,7 @@ impl<T> Global<T> {
         /// Initializes the cell and returns a guard.
         fn init<'mutex: 'cell, 'cell, T>(
             g: MutexGuard<'mutex, OnceCell<T>>,
+            reentrancy_guard: ReentrancyGuard<'cell>,
             init_fn: fn() -> T,
         ) -> Result<GlobalGuard<'cell, T>, GlobalLockError<'cell, T>> {
             // Initialize the cell.
@@ -81,17 +126,21 @@ impl<T> Global<T> {
 
             // SAFETY: `get_or_init()` has already panicked if it wants to, which has been successfully unwound,
             // therefore the object is guaranteed to be initialized.
-            Ok(unsafe { GlobalGuard::new_unchecked(g) })
+            Ok(unsafe { GlobalGuard::new_unchecked(g, reentrancy_guard) })
         }
 
+        let Some(reentrancy_guard) = self.try_acquire_reentrancy() else {
+            return Err(GlobalLockError::WouldBlock);
+        };
+
         match self.value.try_lock() {
-            Ok(guard) => init(guard, self.init_fn),
+            Ok(guard) => init(guard, reentrancy_guard, self.init_fn),
             Err(TryLockError::WouldBlock) => Err(GlobalLockError::WouldBlock),
 
             // This is a cold branch, where the initialization function panicked.
             Err(TryLockError::Poisoned(x)) => {
                 // We do the same things as in the hot branch.
-                let circumvent = init(x.into_inner(), self.init_fn)?;
+                let circumvent = init(x.into_inner(), reentrancy_guard, self.init_fn)?;
                 Err(GlobalLockError::Poisoned { circumvent })
             }
         }
@@ -111,14 +160,21 @@ mod global_guard {
     pub struct GlobalGuard<'a, T> {
         // Safety invariant: `OnceCell` has been initialized.
         mutex_guard: MutexGuard<'a, OnceCell<T>>,
+        _reentrancy_guard: ReentrancyGuard<'a>,
     }
 
     impl<'a, T> GlobalGuard<'a, T> {
-        pub(super) fn new(mutex_guard: MutexGuard<'a, OnceCell<T>>) -> Option<Self> {
+        pub(super) fn new(
+            mutex_guard: MutexGuard<'a, OnceCell<T>>,
+            reentrancy_guard: ReentrancyGuard<'a>,
+        ) -> Option<Self> {
             // Use an eager map instead of `mutex_guard.get().map(|_| Self { mutex_guard })`
             // as `.get().map(…)` tries to move `mutex_guard` while borrowing an ignored value.
             match mutex_guard.get() {
-                Some(_) => Some(Self { mutex_guard }),
+                Some(_) => Some(Self {
+                    mutex_guard,
+                    _reentrancy_guard: reentrancy_guard,
+                }),
                 _ => None,
             }
         }
@@ -126,13 +182,16 @@ mod global_guard {
         /// # Safety
         ///
         /// The value must be initialized.
-        pub(super) unsafe fn new_unchecked(mutex_guard: MutexGuard<'a, OnceCell<T>>) -> Self {
+        pub(super) unsafe fn new_unchecked(
+            mutex_guard: MutexGuard<'a, OnceCell<T>>,
+            reentrancy_guard: ReentrancyGuard<'a>,
+        ) -> Self {
             crate::strict_assert!(
                 mutex_guard.get().is_some(),
                 "safety precondition violated: cell not initialized"
             );
 
-            unsafe { Self::new(mutex_guard).unwrap_unchecked() }
+            unsafe { Self::new(mutex_guard, reentrancy_guard).unwrap_unchecked() }
         }
     }
 
@@ -211,14 +270,9 @@ mod tests {
         assert_eq!(*vec, &[1, 2, 3, 4]);
     }
 
-    // TODO(v0.6): Figure out if this can be made to work, or if this is expected behavior in Wasm.
     #[test]
-    #[cfg_attr(
-        all(target_family = "wasm", not(target_feature = "atomics")),
-        ignore = "Single-threaded Wasm semantics differ"
-    )]
     fn test_global_would_block() {
-        let vec = VEC.lock();
+        let _vec = VEC.lock();
 
         let vec2 = VEC.try_lock();
         assert!(matches!(vec2, Err(GlobalLockError::WouldBlock)));

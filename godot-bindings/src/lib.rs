@@ -224,18 +224,30 @@ pub fn emit_godot_version_cfg() {
     }
 }
 
-/// Emit `#[cfg(wasm_nothreads)]` flag when compiling to Wasm with the "experimental-wasm-nothreads" feature.
+/// Emit `#[cfg(wasm_nothreads)]` when compiling to WebAssembly without Wasm atomics/threads support
+/// (or when the legacy `experimental-wasm-nothreads` feature is explicitly enabled).
 pub fn emit_wasm_nothreads_cfg() {
     println!(r#"cargo:rustc-check-cfg=cfg(wasm_nothreads, values(none()))"#);
 
     // The environment variable for target family has a list of applicable families separated by commas.
     // For Emscripten in particular, this can be "unix,wasm". Therefore, to check for the Wasm target, we must check each item in the list.
-    #[cfg(feature = "experimental-wasm-nothreads")]
-    if std::env::var("CARGO_CFG_TARGET_FAMILY")
+    let is_wasm = std::env::var("CARGO_CFG_TARGET_FAMILY")
         .expect("target family environment variable")
         .split(',')
-        .any(|family| family == "wasm")
-    {
+        .any(|family| family == "wasm");
+
+    if !is_wasm {
+        return;
+    }
+
+    // Automatically detect single-threaded Wasm from the absence of `target_feature = "atomics"`.
+    // Also honor the legacy `experimental-wasm-nothreads` feature for backwards compatibility.
+    let has_atomics = std::env::var("CARGO_CFG_TARGET_FEATURE")
+        .unwrap_or_default()
+        .split(',')
+        .any(|feature| feature == "atomics");
+
+    if !has_atomics || cfg!(feature = "experimental-wasm-nothreads") {
         println!(r#"cargo:rustc-cfg=wasm_nothreads"#);
     }
 }

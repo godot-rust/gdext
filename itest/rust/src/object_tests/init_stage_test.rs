@@ -51,8 +51,8 @@ fn init_level_observed_all() {
 
     let mut expected_stages = vec![InitStage::Core, InitStage::Servers, InitStage::Scene];
 
-    // In Debug/Editor builds, Editor level is loaded; otherwise not.
-    if !runs_release() {
+    // In Editor builds, Editor level is loaded; in export templates (debug or release), it is not.
+    if !runs_release() && Os::singleton().has_feature("editor") {
         expected_stages.push(InitStage::Editor);
     }
 

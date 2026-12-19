@@ -18,8 +18,11 @@ mod native_st_niche_pointer_test;
 mod native_structures_test;
 mod node_test;
 mod save_load_test;
+#[cfg(not(wasm_nothreads))]
 mod thread_safe_apis_test;
 mod translate_test;
 mod utilities_test;
+#[cfg(target_family = "wasm")]
+mod wasm_test;
 
 pub use classdb_test::check_classdb_full_api;

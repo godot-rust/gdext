@@ -5,9 +5,11 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+use crate::builtin::Variant;
 use crate::meta::error::ConvertError;
 use crate::meta::shape::GodotShape;
-use crate::meta::{FromGodot, GodotConvert, GodotType, ToGodot, sealed};
+use crate::meta::{FromGodot, GodotConvert, GodotFfiVariant, GodotType, ToGodot, sealed};
+use crate::sys;
 
 /// Wrapper around a raw pointer, providing `ToGodot`/`FromGodot` for FFI passing.
 ///
@@ -32,6 +34,7 @@ use crate::meta::{FromGodot, GodotConvert, GodotType, ToGodot, sealed};
 ///
 /// let variant = wrapped.to_variant();
 /// ```
+#[repr(transparent)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RawPtr<P: FfiRawPointer> {
     ptr: P,
@@ -72,25 +75,95 @@ impl<P: FfiRawPointer> RawPtr<P> {
 // ----------------------------------------------------------------------------------------------------------------------------------------------
 // Trait impls
 
+// SAFETY: `RawPtr<P>` is `#[repr(transparent)]` over `P` (`*const T` / `*mut T`).
+// - Engine ptrcalls (`sys`, `new_with_uninit`, `new_from_sys`) and virtual method callbacks (`PtrcallType::Virtual`) match Godot's
+//   `PtrToArg<GDExtensionPtr<T>>` (`EncodeT = T*`), which is pointer-sized (4 bytes on 32-bit / wasm32, 8 bytes on 64-bit).
+// - Standard `#[func]` ptrcalls (`PtrcallType::Standard`) register as `Variant::INT`, so Godot passes `int64_t` (8 bytes).
+unsafe impl<P> sys::GodotFfi for RawPtr<P>
+where
+    P: FfiRawPointer + 'static,
+{
+    const VARIANT_TYPE: sys::ExtVariantType = sys::ExtVariantType::Concrete(sys::VariantType::INT);
+
+    sys::ffi_methods! {
+        type sys::GDExtensionTypePtr = *mut Self;
+        fn new_from_sys;
+        fn new_with_uninit;
+        fn sys;
+        fn sys_mut;
+    }
+
+    unsafe fn new_with_init(init_fn: impl FnOnce(sys::GDExtensionTypePtr)) -> Self {
+        let mut raw = RawPtr {
+            ptr: P::ptr_from_i64(0),
+        };
+        init_fn(std::ptr::addr_of_mut!(raw).cast());
+        raw
+    }
+
+    unsafe fn from_arg_ptr(ptr: sys::GDExtensionTypePtr, call_type: sys::PtrcallType) -> Self {
+        match call_type {
+            sys::PtrcallType::Virtual => {
+                // SAFETY: Godot `GDVIRTUAL` passes `T**` (pointer to pointer-sized slot).
+                unsafe { *ptr.cast::<Self>() }
+            }
+            sys::PtrcallType::Standard => {
+                // SAFETY: `#[func]` parameters of type `RawPtr` are registered as `Variant::INT` (`int64_t`).
+                let addr = unsafe { *ptr.cast::<i64>() };
+                RawPtr {
+                    ptr: P::ptr_from_i64(addr),
+                }
+            }
+        }
+    }
+
+    unsafe fn move_return_ptr(self, dst: sys::GDExtensionTypePtr, call_type: sys::PtrcallType) {
+        match call_type {
+            sys::PtrcallType::Virtual => {
+                // SAFETY: Godot `GDVIRTUAL` expects `T*` written into a pointer-sized return slot (`EncodeT = T*`).
+                unsafe { *dst.cast::<Self>() = self };
+            }
+            sys::PtrcallType::Standard => {
+                // SAFETY: `#[func]` return values of type `RawPtr` are registered as `Variant::INT` (`int64_t`).
+                unsafe { *dst.cast::<i64>() = self.ptr.to_i64() };
+            }
+        }
+    }
+}
+
+impl<P> GodotFfiVariant for RawPtr<P>
+where
+    P: FfiRawPointer + 'static,
+{
+    fn ffi_to_variant(&self) -> Variant {
+        self.ptr.to_i64().ffi_to_variant()
+    }
+
+    fn ffi_from_variant(variant: &Variant) -> Result<Self, ConvertError> {
+        let addr = i64::ffi_from_variant(variant)?;
+        Ok(RawPtr {
+            ptr: P::ptr_from_i64(addr),
+        })
+    }
+}
+
 impl<P> GodotType for RawPtr<P>
 where
     P: FfiRawPointer + 'static,
 {
-    type Ffi = i64;
-    type ToFfi<'f> = i64;
+    type Ffi = Self;
+    type ToFfi<'f> = Self;
 
     fn to_ffi(&self) -> Self::ToFfi<'_> {
-        self.ptr.to_i64()
+        *self
     }
 
     fn into_ffi(self) -> Self::Ffi {
-        self.ptr.to_i64()
+        self
     }
 
     fn try_from_ffi(ffi: Self::Ffi) -> Result<Self, ConvertError> {
-        Ok(RawPtr {
-            ptr: P::ptr_from_i64(ffi),
-        })
+        Ok(ffi)
     }
 }
 
@@ -146,23 +219,25 @@ pub trait FfiRawPointer: Copy + sealed::Sealed {
 impl<T> FfiRawPointer for *const T {
     #[inline]
     fn to_i64(self) -> i64 {
-        self as i64
+        // Zero-extend on 32-bit platforms (matching Godot's `uint64_t(data)`).
+        self as usize as u64 as i64
     }
 
     #[inline]
     fn ptr_from_i64(addr: i64) -> Self {
-        addr as *const T
+        addr as usize as *const T
     }
 }
 
 impl<T> FfiRawPointer for *mut T {
     #[inline]
     fn to_i64(self) -> i64 {
-        self as i64
+        // Zero-extend on 32-bit platforms (matching Godot's `uint64_t(data)`).
+        self as usize as u64 as i64
     }
 
     #[inline]
     fn ptr_from_i64(addr: i64) -> Self {
-        addr as *mut T
+        addr as usize as *mut T
     }
 }

@@ -6,8 +6,14 @@
  */
 
 // Requires BOTH full codegen and experimental-threads. The latter would compile without, but crash at runtime.
+// Skipped on Wasm because `AudioDriverWeb` relies on the browser AudioWorklet event loop rather than a native audio
+// thread, so blocking the main thread in `thread::sleep` cannot drive audio callbacks in headless Chromium.
 // More tests on native structures are in native_structure_full_codegen_tests.rs.
-#![cfg(all(feature = "codegen-full", feature = "experimental-threads"))]
+#![cfg(all(
+    feature = "codegen-full",
+    feature = "experimental-threads",
+    not(target_family = "wasm")
+))]
 
 use std::thread;
 use std::time::Duration;

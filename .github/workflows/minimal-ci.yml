@@ -140,8 +140,12 @@ jobs:
         include:
           - name: Threads
             command: test-web-t
+            rust-toolchain: nightly
+            rust-components: rust-src
           - name: No threads
             command: test-web-nt
+            rust-toolchain: stable
+            rust-components: ""
 
     steps:
       - uses: actions/checkout@v6
@@ -152,15 +156,17 @@ jobs:
       - name: "Install Rust"
         uses: ./.github/composite/rust
         with:
-          rust: nightly
-          components: rust-src
+          rust: ${{ matrix.rust-toolchain }}
+          components: ${{ matrix.rust-components }}
+
+      - name: "Add Wasm Emscripten target"
+        run: rustup target add wasm32-unknown-emscripten
 
       - name: "Install emscripten"
         env:
-          EMSCRIPTEN_SRC_REF: 4.0.13
-          EMSCRIPTEN_VERSION: 3.1.74
+          EMSCRIPTEN_VERSION: 6.0.12
         run: |
-          git clone https://github.com/emscripten-core/emsdk.git --depth 1 --branch "$EMSCRIPTEN_SRC_REF" --single-branch
+          git clone https://github.com/emscripten-core/emsdk.git --depth 1
           ./emsdk/emsdk install "$EMSCRIPTEN_VERSION"
           ./emsdk/emsdk activate "$EMSCRIPTEN_VERSION"
           source ./emsdk/emsdk_env.sh
