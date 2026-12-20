@@ -402,7 +402,11 @@ impl<T: Element> ToGodot for Vec<T> {
 
 impl<T: Element> FromGodot for Vec<T> {
     fn try_from_godot(via: Self::Via) -> Result<Self, ConvertError> {
-        Ok(via.iter_shared().collect())
+        // Iterate over untyped variants, so that element conversion errors propagate instead of panicking.
+        via.upcast_any_array()
+            .iter_shared()
+            .map(|elem| elem.try_to::<T>())
+            .collect()
     }
 }
 
@@ -482,9 +486,20 @@ impl<K: Element, V: Element> ToGodot for HashMap<K, V> {
     }
 }
 
+/// Collects all key-value pairs of `via` into `Map`, returning the first conversion error.
+fn dict_to_map<K: Element, V: Element, Map: FromIterator<(K, V)>>(
+    via: Dictionary<K, V>,
+) -> Result<Map, ConvertError> {
+    // Iterate over untyped variants, so that element conversion errors propagate instead of panicking.
+    via.upcast_any_dictionary()
+        .iter_shared()
+        .map(|(k, v)| Ok((k.try_to::<K>()?, v.try_to::<V>()?)))
+        .collect()
+}
+
 impl<K: Element + Eq + Hash, V: Element> FromGodot for HashMap<K, V> {
     fn try_from_godot(via: Self::Via) -> Result<Self, ConvertError> {
-        Ok(via.iter_shared().collect())
+        dict_to_map(via)
     }
 }
 
@@ -506,7 +521,7 @@ impl<K: Element, V: Element> ToGodot for BTreeMap<K, V> {
 
 impl<K: Element + Ord, V: Element> FromGodot for BTreeMap<K, V> {
     fn try_from_godot(via: Self::Via) -> Result<Self, ConvertError> {
-        Ok(via.iter_shared().collect())
+        dict_to_map(via)
     }
 }
 

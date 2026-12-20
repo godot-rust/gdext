@@ -5,7 +5,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use godot::builtin::{
     AnyDictionary, Dictionary, GString, VarDictionary, Variant, VariantType, idict, varray, vdict,
@@ -1164,4 +1164,20 @@ mod typed_dictionary_tests {
 
         obj.free();
     }
+}
+
+#[itest]
+fn dictionary_try_to_hashmap_error() {
+    let variant = idict! { 256i64 => 256i64 }.to_variant();
+
+    let result = variant.try_to::<HashMap<u8, i64>>();
+    assert!(result.is_err()); // no panic.
+}
+
+#[itest]
+fn dictionary_try_to_btreemap_error() {
+    let variant = idict! { 256i64 => 256i64 }.to_variant();
+
+    let result = variant.try_to::<BTreeMap<i64, u8>>();
+    assert!(result.is_err()); // no panic.
 }
