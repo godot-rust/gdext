@@ -13,7 +13,7 @@ crate::atomic_enum! {
     ///
     /// See also:
     // Explicit HTML links because this is re-exported in godot::init, and we can't document a `use` statement.
-    /// - [`InitStage`](enum.InitStage.html): all levels + main loop.
+    /// - [`InitStage`]: all levels + main loop.
     /// - [`ExtensionLibrary::on_stage_init()`](trait.ExtensionLibrary.html#method.on_stage_init)
     /// - [`ExtensionLibrary::on_stage_deinit()`](trait.ExtensionLibrary.html#method.on_stage_deinit)
     #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
@@ -79,7 +79,7 @@ impl InitLevel {
 /// During deinitialization, stages are unloaded in reverse order.
 ///
 /// See also:
-/// - [`InitLevel`](enum.InitLevel.html): only levels, without `MainLoop`.
+/// - [`InitLevel`]: only levels, without `MainLoop`.
 /// - [`ExtensionLibrary::on_stage_init()`](trait.ExtensionLibrary.html#method.on_stage_init)
 /// - [`ExtensionLibrary::on_stage_deinit()`](trait.ExtensionLibrary.html#method.on_stage_deinit)
 /// - [`ExtensionLibrary::on_main_loop_frame()`](trait.ExtensionLibrary.html#method.on_main_loop_frame)
