@@ -297,6 +297,14 @@ mod test {
     use crate::builtin::math::assert_eq_approx;
     use crate::builtin::real_consts::{SQRT_2, TAU};
 
+    #[test]
+    fn with_component_replaces_only_that_component() {
+        let vector = Vector3::new(1.0, 2.0, 3.0);
+
+        assert_eq!(vector.with_y(0.0), Vector3::new(1.0, 0.0, 3.0));
+        assert_eq!(vector.with_y(4.0).with_z(5.0), Vector3::new(1.0, 4.0, 5.0));
+    }
+
     // Translated from Godot
     #[test]
     #[allow(clippy::excessive_precision)]
