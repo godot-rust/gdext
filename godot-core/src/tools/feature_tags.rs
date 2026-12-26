@@ -4,16 +4,48 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
-
 use crate::classes::Os;
+use crate::r#gen::virtuals::RefCounted::GString;
+use crate::meta::AsArg;
 use crate::obj::Singleton;
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub struct FeatureTag<'a> {
-    tag: &'a str,
+/// Trait for feature tags.
+///
+/// For custom feature tags, implement this to a struct.
+pub trait FeatureTag {
+    /// Consumes this `FeatureTag` to its underlying representation
+    /// which [`Os::has_feature`](crate::classes::Os::has_feature) can accept.
+    fn tag_identifier(self) -> impl AsArg<GString>;
 }
 
-impl<'a> FeatureTag<'a> {
+/// Checks if the currently running instance supports the given feature tag.
+///
+/// This is a wrapper around [`Os::has_feature`](Os::has_feature),
+/// intended for better type safety and to prevent mistakes with typos.
+///
+///
+/// For checking against default feature tags, pass in a [`BuiltinFeatureTag`](BuiltinFeatureTag).
+///
+/// For checking against custom feature tags, create and pass in a struct that implements [`FeatureTag`](FeatureTag).
+pub fn instance_has_feature(feature_tag: impl FeatureTag) -> bool {
+    Os::singleton().has_feature(feature_tag.tag_identifier())
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+/// Built-in feature tags.
+///
+/// For more information on what each feature tag represents, refer to the Godot Documentation on
+/// [Feature Tags](https://docs.godotengine.org/en/stable/tutorials/export/feature_tags.html).
+pub struct BuiltinFeatureTag<'a> {
+    tag: &'a str,
+}
+impl<'a> FeatureTag for BuiltinFeatureTag<'a> {
+    fn tag_identifier(self) -> impl AsArg<GString> {
+        self.tag
+    }
+}
+
+impl<'a> BuiltinFeatureTag<'a> {
     pub const ANDROID: Self = Self::builtin("android");
     pub const BSD: Self = Self::builtin("bsd");
     pub const LINUX: Self = Self::builtin("linux");
@@ -79,13 +111,9 @@ impl<'a> FeatureTag<'a> {
     const fn builtin(tag: &'static str) -> Self {
         Self { tag }
     }
-
-    pub fn has_builtin_feature(feature_tag: Self) -> bool {
-        Os::singleton().has_feature(feature_tag.tag)
-    }
 }
 
-impl<'a> TryFrom<&'a str> for FeatureTag<'a> {
+impl<'a> TryFrom<&'a str> for BuiltinFeatureTag<'a> {
     type Error = ();
     fn try_from(value: &'a str) -> Result<Self, Self::Error> {
         match value {
@@ -142,8 +170,8 @@ impl<'a> TryFrom<&'a str> for FeatureTag<'a> {
     }
 }
 
-impl<'a> From<FeatureTag<'a>> for &'a str {
-    fn from(value: FeatureTag<'a>) -> Self {
+impl<'a> From<BuiltinFeatureTag<'a>> for &'a str {
+    fn from(value: BuiltinFeatureTag<'a>) -> Self {
         value.tag
     }
 }
