@@ -242,9 +242,11 @@ fn object_instance_id() {
 fn object_instance_id_when_freed() {
     let node: Gd<Node3D> = Node3D::new_alloc();
     assert!(node.is_instance_valid());
+    let id = node.instance_id();
 
     node.clone().free(); // destroys object without moving out of reference
     assert!(!node.is_instance_valid());
+    assert_eq!(node.instance_id_unchecked(), id);
 
     expect_panic_or_ub("instance_id() on dead object", move || {
         node.instance_id();
