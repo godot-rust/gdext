@@ -282,9 +282,9 @@ jobs:
           # [version-sync] [[
           #  [include] previous
           #  [line]           - name: macos-arm-$dotVersion\n            artifact-name: macos-arm-$dotVersion\n            godot-prebuilt-patch: "$dotVersion"
-          - name: macos-arm-4.6
-            artifact-name: macos-arm-4.6
-            godot-prebuilt-patch: "4.6"
+          - name: macos-arm-4.7
+            artifact-name: macos-arm-4.7
+            godot-prebuilt-patch: "4.7"
             # ]]
             os: macos-15
             godot-binary: godot.macos.editor.dev.arm64
@@ -308,9 +308,9 @@ jobs:
           # [version-sync] [[
           #  [include] previous
           #  [line]           - name: windows-$dotVersion\n            artifact-name: windows-$dotVersion\n            godot-prebuilt-patch: "$dotVersion"
-          - name: windows-4.6
-            artifact-name: windows-4.6
-            godot-prebuilt-patch: "4.6"
+          - name: windows-4.7
+            artifact-name: windows-4.7
+            godot-prebuilt-patch: "4.7"
             # ]]
             os: windows-2025
             godot-binary: godot.windows.editor.dev.x86_64.exe
@@ -326,7 +326,7 @@ jobs:
             # [version-sync] [[
             #  [include] current
             #  [line]             godot-prebuilt-patch: "$dotVersion"
-            godot-prebuilt-patch: "4.7"
+            godot-prebuilt-patch: "4.8"
             # ]]
             os: ubuntu-24.04
             godot-binary: godot.linuxbsd.editor.dev.x86_64

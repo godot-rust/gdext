@@ -157,8 +157,14 @@ fn make_opaque_type(godot_original_name: &str, size: usize) -> TokenStream {
 
     // Capitalize: "int" -> "Int".
     let ident = format_ident!("Opaque{}{}", first.to_ascii_uppercase(), rest);
-    quote! {
-        pub type #ident = crate::opaque::Opaque<#size>;
+    if ident == "OpaqueVariant" || ident == "OpaqueCallable" || ident == "OpaqueSignal" {
+        quote! {
+            pub type #ident = crate::opaque::OpaqueAlign8<#size>;
+        }
+    } else {
+        quote! {
+            pub type #ident = crate::opaque::Opaque<#size>;
+        }
     }
 }
 

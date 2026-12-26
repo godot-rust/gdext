@@ -10,7 +10,7 @@
 //! The features in this module are complemented by the [`ScriptExtension` class][crate::classes::ScriptExtension] and
 //! the [`IScriptExtension` trait][crate::classes::IScriptExtension].
 //!
-//! See [`ScriptInstance`](trait.ScriptInstance.html) for usage.
+//! See [`ScriptInstance`] for usage.
 
 use std::ffi::c_void;
 use std::ops::{Deref, DerefMut};
