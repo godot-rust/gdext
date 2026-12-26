@@ -9,7 +9,7 @@ use crate::r#gen::virtuals::RefCounted::GString;
 use crate::meta::AsArg;
 use crate::obj::Singleton;
 
-/// Trait for feature tags.
+/// Trait for feature tags for use in [`instance_has_feature`](instance_has_feature).
 ///
 /// For custom feature tags, implement this to a struct.
 pub trait FeatureTag {
@@ -32,7 +32,7 @@ pub fn instance_has_feature(feature_tag: impl FeatureTag) -> bool {
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-/// Built-in feature tags.
+/// Built-in feature tags for use in [`instance_has_feature`](instance_has_feature).
 ///
 /// For more information on what each feature tag represents, refer to the Godot Documentation on
 /// [Feature Tags](https://docs.godotengine.org/en/stable/tutorials/export/feature_tags.html).
