@@ -592,7 +592,7 @@ impl<T: Element> Array<T> {
     pub fn iter_shared(&self) -> ArrayIter<'_, T> {
         ArrayIter {
             array: self,
-            next_idx: 0,
+            remaining: 0..self.len(),
         }
     }
 
@@ -1461,32 +1461,33 @@ impl<T: Element + FromGodot> From<&Array<T>> for Vec<T> {
 // Currently doesn't have a `typed()` method like dictionary iterators. Less useful here, as arrays are more often properly typed.
 pub struct ArrayIter<'a, T: Element> {
     array: &'a Array<T>,
-    next_idx: usize,
+    remaining: std::ops::Range<usize>,
+}
+
+impl<T: Element> ArrayIter<'_, T> {
+    // Another reference may have shortened the array since the last step.
+    fn remaining_indices(&self) -> std::ops::Range<usize> {
+        self.remaining.start..self.remaining.end.min(self.array.len())
+    }
 }
 
 impl<T: Element + FromGodot> Iterator for ArrayIter<'_, T> {
     type Item = T;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.next_idx < self.array.len() {
-            let idx = self.next_idx;
-            self.next_idx += 1;
-
-            let element_ptr = self.array.ptr_or_null(idx);
-
-            // SAFETY: We just checked that the index is not out of bounds, so the pointer won't be null.
-            // We immediately convert this to the right element, so barring `experimental-threads` the pointer won't be invalidated in time.
-            let variant = unsafe { Variant::borrow_var_sys(element_ptr) };
-            let element = T::from_variant(variant);
-            Some(element)
-        } else {
-            None
-        }
+        self.remaining = self.remaining_indices();
+        self.array.get(self.remaining.next()?)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        let remaining = self.array.len() - self.next_idx;
-        (remaining, Some(remaining))
+        self.remaining_indices().size_hint()
+    }
+}
+
+impl<T: Element + FromGodot> DoubleEndedIterator for ArrayIter<'_, T> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.remaining = self.remaining_indices();
+        self.array.get(self.remaining.next_back()?)
     }
 }
 
