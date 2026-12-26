@@ -22,6 +22,7 @@ pub const ALL_VERSIONS: &[(u8, u8, u8)] = &[
     (4, 6, 0),
     (4, 7, 0),
     (4, 8, 0),
+    (4, 9, 0),
     // ]]
 ];
 
@@ -45,6 +46,8 @@ pub use gdextension_api::version_4_5 as prebuilt;
 pub use gdextension_api::version_4_6 as prebuilt;
 #[cfg(feature = "api-4-7")]
 pub use gdextension_api::version_4_7 as prebuilt;
+#[cfg(feature = "api-4-8")]
+pub use gdextension_api::version_4_8 as prebuilt;
 // ]]
 
 // If none of the api-* features are provided, use default prebuilt version (typically latest Godot stable release).
@@ -60,6 +63,7 @@ pub use gdextension_api::version_4_7 as prebuilt;
     feature = "api-4-5",
     feature = "api-4-6",
     feature = "api-4-7",
+    feature = "api-4-8",
     feature = "api-custom",
     feature = "api-custom-json",
 )))]
@@ -77,5 +81,5 @@ pub use gdextension_api::version_4_6 as prebuilt;
 // [version-sync] [[
 //  [include] current
 //  [line] pub const LATEST_API_VERSION: (u8, u8, u8) = $triple;
-pub const LATEST_API_VERSION: (u8, u8, u8) = (4, 7, 0);
+pub const LATEST_API_VERSION: (u8, u8, u8) = (4, 8, 0);
 // ]]

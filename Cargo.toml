@@ -35,7 +35,7 @@ rust-version = "1.94"
 # regular dependencies. Sort alphabetically within each section; comments about a dependency come on the section header.
 [workspace.dependencies]
 # Related to godot-rust.
-gdextension-api = { version = "0.5.0", git = "https://github.com/godot-rust/godot4-prebuilt", branch = "release-v0.5" }
+gdextension-api = { version = "0.5.2", git = "https://github.com/godot-rust/godot4-prebuilt", branch = "release-v0.5" }
 
 # Main library features.
 glam = { version = "0.32", features = ["debug-glam-assert"] }

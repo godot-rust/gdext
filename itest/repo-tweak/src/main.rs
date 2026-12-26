@@ -28,7 +28,7 @@ pub const GODOT_LATEST_PATCH_VERSIONS: &[&str] = &[
 ];*/
 
 /// `(Min supported version, next version)`. Read as `4.x`.
-pub const GODOT_VERSION_RANGE: (u8, u8) = (2, 8);
+pub const GODOT_VERSION_RANGE: (u8, u8) = (2, 9);
 
 /// Minor version used as default when no `api-*` feature is selected (read as `4.x`).
 ///

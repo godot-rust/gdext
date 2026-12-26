@@ -26,3 +26,9 @@ pub struct Opaque<const N: usize> {
     storage: [u8; N],
     marker: std::marker::PhantomData<*const u8>, // disable Send/Sync
 }
+
+#[repr(C, align(8))]
+pub struct OpaqueAlign8<const N: usize> {
+    storage: [u8; N],
+    marker: std::marker::PhantomData<*const u8>, // disable Send/Sync
+}
