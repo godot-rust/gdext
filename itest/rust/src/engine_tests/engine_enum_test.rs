@@ -32,6 +32,18 @@ fn enum_with_masked_bitfield_ord() {
 }
 
 #[itest]
+fn enum_with_masked_bitfield_and() {
+    let mut key = Key::A | KeyModifierMask::SHIFT;
+
+    assert_eq!((key & KeyModifierMask::SHIFT).ord(), 1 << 25);
+    assert_eq!(key & KeyModifierMask::CTRL, Key::NONE);
+    assert_eq!(KeyModifierMask::CODE_MASK & key, Key::A);
+
+    key &= KeyModifierMask::CODE_MASK;
+    assert_eq!(key, Key::A);
+}
+
+#[itest]
 fn enum_with_masked_bitfield_from_ord() {
     let shifted_key = Key::A | KeyModifierMask::SHIFT;
     let ord = shifted_key.ord();
