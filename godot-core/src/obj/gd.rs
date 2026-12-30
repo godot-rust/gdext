@@ -297,13 +297,15 @@ impl<T: GodotClass> Gd<T> {
 
     /// ⚠️ Returns the instance ID of this object (panics when dead).
     ///
+    /// If you only need the last known ID, use [`instance_id_unchecked()`][Self::instance_id_unchecked].
+    ///
     /// # Panics
     /// If this object is no longer alive (registered in Godot's object database).
     pub fn instance_id(&self) -> InstanceId {
         self.instance_id_or_none().unwrap_or_else(|| {
             panic!(
                 "failed to call instance_id() on destroyed object; \
-                use instance_id_or_none() or keep your objects alive"
+                keep the object alive or use instance_id_unchecked() for its last known ID"
             )
         })
     }
