@@ -94,6 +94,7 @@ impl Vector3i {
 impl_vector3x_fns!(Vector3i, Vector2i, i32);
 
 impl_vector_operators!(Vector3i, i32, (x, y, z));
+impl_integer_vector_operators!(Vector3i, (x, y, z));
 
 /// Formats the vector like Godot: `(x, y, z)`.
 impl fmt::Display for Vector3i {
@@ -147,6 +148,16 @@ mod test {
         let expected_json = "{\"x\":0,\"y\":0,\"z\":0}";
 
         crate::builtin::test_utils::roundtrip(&vector, expected_json);
+    }
+
+    #[test]
+    fn rem() {
+        let mut a = Vector3i::new(7, -7, 0);
+        assert_eq!(a % Vector3i::new(3, -4, 5), Vector3i::new(1, -3, 0));
+        assert_eq!(a % 3, Vector3i::new(1, -1, 0));
+
+        a %= 3;
+        assert_eq!(a, Vector3i::new(1, -1, 0));
     }
 
     #[test]

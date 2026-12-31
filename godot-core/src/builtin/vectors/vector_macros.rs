@@ -218,6 +218,16 @@ macro_rules! impl_vector_operators {
     }
 }
 
+/// Integer-only operators.
+macro_rules! impl_integer_vector_operators {
+    ($Vector:ty, ($($components:ident),*)) => {
+        impl_vector_vector_binary_operator!($Vector, ($($components),*), Rem, rem);
+        impl_vector_scalar_binary_operator!($Vector, i32, ($($components),*), Rem, rem);
+        impl_vector_vector_assign_operator!($Vector, ($($components),*), RemAssign, rem_assign);
+        impl_vector_scalar_assign_operator!($Vector, i32, ($($components),*), RemAssign, rem_assign);
+    }
+}
+
 /// Implements `Index` and `IndexMut` for a vector type, using an enum to indicate the desired axis.
 macro_rules! impl_vector_index {
     (

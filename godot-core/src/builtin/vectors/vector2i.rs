@@ -90,6 +90,7 @@ impl_vector_fns!(Vector2i, glam::IVec2, i32, (x, y));
 impl_vector2x_fns!(Vector2i, Vector3i, i32);
 
 impl_vector_operators!(Vector2i, i32, (x, y));
+impl_integer_vector_operators!(Vector2i, (x, y));
 
 /// Formats the vector like Godot: `(x, y)`.
 impl fmt::Display for Vector2i {
@@ -144,6 +145,27 @@ mod test {
         let expected_json = "{\"x\":0,\"y\":0}";
 
         crate::builtin::test_utils::roundtrip(&vector, expected_json);
+    }
+
+    #[test]
+    fn rem() {
+        let mut a = Vector2i::new(7, -7);
+        assert_eq!(a % Vector2i::new(3, -4), Vector2i::new(1, -3));
+        assert_eq!(a % 3, Vector2i::new(1, -1));
+
+        a %= 3;
+        assert_eq!(a, Vector2i::new(1, -1));
+
+        assert_eq!(Vector2i::new(7, -7) % Vector2i::splat(-1), Vector2i::ZERO);
+        assert_eq!(Vector2i::MAX % 2, Vector2i::ONE);
+        assert_eq!(Vector2i::MIN % 3, Vector2i::splat(-2));
+        assert_eq!(Vector2i::MIN % i32::MAX, Vector2i::splat(-1));
+    }
+
+    #[test]
+    #[should_panic]
+    fn rem_overflow() {
+        let _ = Vector2i::MIN % Vector2i::splat(-1);
     }
 
     #[test]
