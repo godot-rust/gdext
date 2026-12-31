@@ -974,6 +974,14 @@ fn array_deref_to_out_array() {
     assert_eq!(untyped.at(1), "hello".to_variant());
 }
 
+#[itest]
+fn array_try_to_vec_error() {
+    let variant = iarray![256i64].to_variant();
+
+    let result = variant.try_to::<Vec<u8>>();
+    assert!(result.is_err()); // no panic.
+}
+
 // ----------------------------------------------------------------------------------------------------------------------------------------------
 // Class definitions
 
