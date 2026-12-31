@@ -544,6 +544,31 @@ fn make_enum_bitwise_operators(enum_: &Enum, enum_bitmask: Option<&RustTy>) -> T
                     *self = *self | rhs;
                 }
             }
+
+            impl std::ops::BitAnd<#mask> for #name {
+                type Output = Self;
+
+                #[inline]
+                fn bitand(self, rhs: #mask) -> Self::Output {
+                    Self { ord: self.ord & rhs.ord as i32 }
+                }
+            }
+
+            impl std::ops::BitAnd<#name> for #mask {
+                type Output = #name;
+
+                #[inline]
+                fn bitand(self, rhs: #name) -> Self::Output {
+                    rhs & self
+                }
+            }
+
+            impl std::ops::BitAndAssign<#mask> for #name {
+                #[inline]
+                fn bitand_assign(&mut self, rhs: #mask) {
+                    *self = *self & rhs;
+                }
+            }
         }
     } else {
         TokenStream::new()
