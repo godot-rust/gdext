@@ -217,3 +217,30 @@ fn no_mut_panic_on_main() {
     main_result.expect("The main thread should not panic!");
     thread_a.join().expect("Thread_a should not panic!");
 }
+
+#[test]
+fn mut_borrow_waits_for_other_thread_shared_borrow_after_own_released() {
+    use std::sync::mpsc;
+    use std::thread;
+
+    let cell = GdCell::new(0);
+    let cell = &cell;
+    let (hold, held) = mpsc::channel();
+    let (bound, taken) = mpsc::channel();
+
+    thread::scope(|scope| {
+        let first = cell.borrow().unwrap();
+        scope.spawn(move || {
+            held.recv().unwrap();
+            let other = cell.borrow().unwrap();
+            bound.send(()).unwrap();
+            thread::sleep(Duration::from_millis(50));
+            drop(other);
+        });
+        hold.send(()).unwrap();
+        taken.recv().unwrap();
+        drop(first);
+
+        assert!(cell.borrow_mut().is_ok());
+    });
+}
