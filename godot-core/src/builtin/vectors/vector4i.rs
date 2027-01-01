@@ -136,6 +136,14 @@ mod test {
     use super::*;
 
     #[test]
+    fn with_component_replaces_only_that_component() {
+        let vector = Vector4i::new(1, 2, 3, 4);
+
+        assert_eq!(vector.with_w(0), Vector4i::new(1, 2, 3, 0));
+        assert_eq!(vector.with_x(5).with_w(6), Vector4i::new(5, 2, 3, 6));
+    }
+
+    #[test]
     fn coord_min_max() {
         let a = Vector4i::new(1, 3, 5, 0);
         let b = Vector4i::new(0, 5, 2, 1);

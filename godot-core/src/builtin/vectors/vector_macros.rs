@@ -361,6 +361,32 @@ macro_rules! array_type {
     };
 }
 
+macro_rules! impl_vector_with_fn {
+    ($Scalar:ty, x) => {
+        impl_vector_with_fn!(@impl $Scalar, x, with_x);
+    };
+    ($Scalar:ty, y) => {
+        impl_vector_with_fn!(@impl $Scalar, y, with_y);
+    };
+    ($Scalar:ty, z) => {
+        impl_vector_with_fn!(@impl $Scalar, z, with_z);
+    };
+    ($Scalar:ty, w) => {
+        impl_vector_with_fn!(@impl $Scalar, w, with_w);
+    };
+    (@impl $Scalar:ty, $component:ident, $method:ident) => {
+        #[doc = concat!("Returns a copy of this vector with its `", stringify!($component), "` component replaced.")]
+        #[inline]
+        #[must_use]
+        pub const fn $method(self, $component: $Scalar) -> Self {
+            Self {
+                $component,
+                ..self
+            }
+        }
+    };
+}
+
 /// Implements functions that are present on floating-point and integer vectors.
 macro_rules! impl_vector_fns {
     (
@@ -391,6 +417,8 @@ macro_rules! impl_vector_fns {
                     $( $comp: v ),*
                 }
             }
+
+            $( impl_vector_with_fn!($Scalar, $comp); )*
 
             /// Creates a vector from the given tuple.
             #[inline]
