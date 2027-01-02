@@ -609,3 +609,9 @@ impl<'a> Iterator for AnyArrayIter<'a> {
         self.inner.size_hint()
     }
 }
+
+impl DoubleEndedIterator for AnyArrayIter<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.inner.next_back()
+    }
+}

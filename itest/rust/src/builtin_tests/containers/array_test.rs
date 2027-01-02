@@ -101,6 +101,28 @@ fn array_iter_shared() {
 }
 
 #[itest]
+fn array_iter_shared_double_ended() {
+    let array = iarray![1, 2, 3];
+    let mut iter = array.iter_shared();
+    assert_eq!(iter.next_back(), Some(3));
+    assert_eq!(iter.size_hint(), (2, Some(2)));
+    assert_eq!(iter.next(), Some(1));
+    assert_eq!(iter.next_back(), Some(2));
+    assert_eq!(iter.size_hint(), (0, Some(0)));
+    assert_eq!(iter.next(), None);
+    assert_eq!(iter.next_back(), None);
+
+    let any: &AnyArray = &array;
+    let mut reversed = any.iter_shared().rev();
+    assert_eq!(reversed.next().unwrap().to::<i32>(), 3);
+    assert_eq!(reversed.next_back().unwrap().to::<i32>(), 1);
+    assert_eq!(reversed.next().unwrap().to::<i32>(), 2);
+    assert!(reversed.next().is_none());
+
+    assert_eq!(Array::<i32>::new().iter_shared().next_back(), None);
+}
+
+#[itest]
 fn array_hash() {
     let typed = iarray![1, 2];
     let untyped = varray![1, 2];
